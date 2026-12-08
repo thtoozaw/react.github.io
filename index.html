@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ReactVerse — Interactive React & React Native Scrim Game</title>
+  <title>ReactVerse — Interactive React Web Scrim Game</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Google Fonts: Inter & JetBrains Mono -->
@@ -143,14 +143,6 @@
     .scrim-pulse {
       animation: pulse-glow 2.2s infinite;
     }
-
-    /* Phone Simulator Notch & Glass */
-    .iphone-frame {
-      box-shadow: 
-        0 25px 50px -12px rgba(0, 0, 0, 0.75),
-        0 0 0 2px #334155,
-        inset 0 0 0 2px #0f172a;
-    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col selection:bg-purple-500/30 selection:text-purple-200">
@@ -160,258 +152,90 @@
     const { useState, useEffect, useRef, useMemo, useCallback } = React;
 
     // =========================================================================
-    // 1. WEB AUDIO SOUND EFFECTS ENGINE (Zero external URLs required)
+    // 1. WEB AUDIO SOUND SYNTHESIZER (Zero external audio files needed)
     // =========================================================================
-    class SoundEngine {
-      constructor() {
-        this.ctx = null;
-        this.enabled = true;
-      }
-
-      init() {
-        if (!this.ctx && typeof window !== 'undefined') {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (AudioCtx) this.ctx = new AudioCtx();
-        }
-        if (this.ctx && this.ctx.state === 'suspended') {
-          this.ctx.resume();
-        }
-      }
-
-      playTone(freq, type = 'sine', duration = 0.14, delay = 0, gainVal = 0.08) {
+    const sfx = {
+      enabled: true,
+      ctx: null,
+      play(freq, type = 'sine', duration = 0.14, delay = 0, gainVal = 0.12) {
         if (!this.enabled) return;
         try {
-          this.init();
-          if (!this.ctx) return;
-          const now = this.ctx.currentTime + delay;
+          if (!this.ctx) {
+            this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+          }
+          if (this.ctx.state === 'suspended') this.ctx.resume();
           const osc = this.ctx.createOscillator();
           const gain = this.ctx.createGain();
           osc.type = type;
-          osc.frequency.setValueAtTime(freq, now);
-          gain.gain.setValueAtTime(gainVal, now);
-          gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+          osc.frequency.setValueAtTime(freq, this.ctx.currentTime + delay);
+          gain.gain.setValueAtTime(gainVal, this.ctx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + delay + duration);
           osc.connect(gain);
           gain.connect(this.ctx.destination);
-          osc.start(now);
-          osc.stop(now + duration);
+          osc.start(this.ctx.currentTime + delay);
+          osc.stop(this.ctx.currentTime + delay + duration);
         } catch (e) {}
-      }
-
-      click() {
-        this.playTone(540, 'triangle', 0.06, 0, 0.05);
-      }
-
-      success() {
-        this.playTone(523.25, 'triangle', 0.16, 0.0, 0.1);
-        this.playTone(659.25, 'triangle', 0.16, 0.09, 0.1);
-        this.playTone(783.99, 'triangle', 0.22, 0.18, 0.11);
-        this.playTone(1046.5, 'sine', 0.35, 0.27, 0.12);
-      }
-
-      error() {
-        this.playTone(210, 'sawtooth', 0.16, 0.0, 0.06);
-        this.playTone(170, 'sawtooth', 0.22, 0.11, 0.06);
-      }
-    }
-
-    const sfx = new SoundEngine();
-
-    // =========================================================================
-    // 2. REACT NATIVE MOBILE SIMULATOR RUNTIME & COMPILER
-    // =========================================================================
-    function flattenRNStyle(style) {
-      if (!style) return {};
-      if (Array.isArray(style)) {
-        return style.reduce((acc, item) => ({ ...acc, ...flattenRNStyle(item) }), {});
-      }
-      const s = { ...style };
-      const out = { ...s };
-      if (s.paddingHorizontal !== undefined) {
-        out.paddingLeft = s.paddingHorizontal;
-        out.paddingRight = s.paddingHorizontal;
-        delete out.paddingHorizontal;
-      }
-      if (s.paddingVertical !== undefined) {
-        out.paddingTop = s.paddingVertical;
-        out.paddingBottom = s.paddingVertical;
-        delete out.paddingVertical;
-      }
-      if (s.marginHorizontal !== undefined) {
-        out.marginLeft = s.marginHorizontal;
-        out.marginRight = s.marginHorizontal;
-        delete out.marginHorizontal;
-      }
-      if (s.marginVertical !== undefined) {
-        out.marginTop = s.marginVertical;
-        out.marginBottom = s.marginVertical;
-        delete out.marginVertical;
-      }
-      return out;
-    }
-
-    const RN_COMPONENTS = {
-      View: ({ style, children, ...props }) => (
-        <div
-          data-rn-component="View"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            boxSizing: 'border-box',
-            ...flattenRNStyle(style),
-          }}
-          {...props}
-        >
-          {children}
-        </div>
-      ),
-      Text: ({ style, children, ...props }) => (
-        <span
-          data-rn-component="Text"
-          style={{
-            display: 'inline-block',
-            boxSizing: 'border-box',
-            ...flattenRNStyle(style),
-          }}
-          {...props}
-        >
-          {children}
-        </span>
-      ),
-      TouchableOpacity: ({ style, onPress, disabled, children, ...props }) => (
-        <button
-          type="button"
-          data-rn-component="TouchableOpacity"
-          disabled={disabled}
-          onClick={disabled ? undefined : onPress}
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            border: 'none',
-            cursor: disabled ? 'not-allowed' : 'pointer',
-            opacity: disabled ? 0.5 : 1,
-            transition: 'transform 0.1s ease, opacity 0.15s ease',
-            ...flattenRNStyle(style),
-          }}
-          {...props}
-        >
-          {children}
-        </button>
-      ),
-      Pressable: ({ style, onPress, disabled, children, ...props }) => (
-        <button
-          type="button"
-          data-rn-component="Pressable"
-          disabled={disabled}
-          onClick={disabled ? undefined : onPress}
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            border: 'none',
-            cursor: disabled ? 'not-allowed' : 'pointer',
-            ...flattenRNStyle(style),
-          }}
-          {...props}
-        >
-          {children}
-        </button>
-      ),
-      TextInput: ({ style, value, onChangeText, placeholder, secureTextEntry, ...props }) => (
-        <input
-          type={secureTextEntry ? 'password' : 'text'}
-          data-rn-component="TextInput"
-          value={value ?? ''}
-          placeholder={placeholder}
-          onChange={(e) => onChangeText && onChangeText(e.target.value)}
-          style={{
-            backgroundColor: '#1e293b',
-            color: '#f8fafc',
-            border: '1px solid #334155',
-            borderRadius: 10,
-            padding: '8px 12px',
-            fontSize: 12,
-            outline: 'none',
-            ...flattenRNStyle(style),
-          }}
-          {...props}
-        />
-      ),
-      ScrollView: ({ style, contentContainerStyle, children, ...props }) => (
-        <div
-          data-rn-component="ScrollView"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            ...flattenRNStyle(style),
-            ...flattenRNStyle(contentContainerStyle),
-          }}
-          {...props}
-        >
-          {children}
-        </div>
-      ),
-      FlatList: ({ data = [], renderItem, keyExtractor, style, contentContainerStyle }) => (
-        <div
-          data-rn-component="FlatList"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-            ...flattenRNStyle(style),
-            ...flattenRNStyle(contentContainerStyle),
-          }}
-        >
-          {data.map((item, index) => (
-            <React.Fragment key={keyExtractor ? keyExtractor(item, index) : item?.id ?? index}>
-              {renderItem ? renderItem({ item, index }) : null}
-            </React.Fragment>
-          ))}
-        </div>
-      ),
-      Image: ({ source, style, ...props }) => {
-        const uri = typeof source === 'object' && source?.uri ? source.uri : '';
-        return (
-          <img
-            data-rn-component="Image"
-            src={uri}
-            alt=""
-            style={{
-              objectFit: 'cover',
-              ...flattenRNStyle(style),
-            }}
-            {...props}
-          />
-        );
       },
-      StyleSheet: {
-        create: (stylesObj) => stylesObj,
+      click() {
+        this.play(520, 'triangle', 0.06, 0, 0.08);
+      },
+      success() {
+        this.play(523.25, 'sine', 0.15, 0, 0.14);
+        this.play(659.25, 'sine', 0.15, 0.09, 0.14);
+        this.play(783.99, 'sine', 0.28, 0.18, 0.16);
+      },
+      error() {
+        this.play(220, 'sawtooth', 0.18, 0, 0.09);
+        this.play(175, 'sawtooth', 0.22, 0.1, 0.09);
       },
     };
+
+    // =========================================================================
+    // 2. SYNTAX HIGHLIGHTER & RUNTIME JSX COMPILER
+    // =========================================================================
+    function highlightJSX(code) {
+      let html = code
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+      // Comments
+      html = html.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, '<span class="tok-com">$1</span>');
+      // Strings
+      html = html.replace(/(`[^`]*`|'[^']*'|"[^"]*")/g, '<span class="tok-str">$1</span>');
+      // Keywords
+      html = html.replace(
+        /\b(import|export|default|from|function|return|const|let|var|if|else|for|while|new|true|false|null|undefined)\b/g,
+        '<span class="tok-kw">$1</span>'
+      );
+      // Numbers
+      html = html.replace(/\b(\d+)\b/g, '<span class="tok-num">$1</span>');
+      // JSX Tags
+      html = html.replace(/(&lt;\/?)([A-Za-z][A-Za-z0-9.]*)/g, '$1<span class="tok-tag">$2</span>');
+
+      return html;
+    }
 
     class PreviewErrorBoundary extends React.Component {
       constructor(props) {
         super(props);
-        this.state = { hasError: false, message: '' };
+        this.state = { hasError: false, errorMessage: '' };
       }
-
       static getDerivedStateFromError(error) {
-        return { hasError: true, message: error?.message || 'Runtime error in component' };
+        return { hasError: true, errorMessage: error?.message || 'Runtime render error' };
       }
-
       componentDidCatch() {}
-
       componentDidUpdate(prevProps) {
         if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
-          this.setState({ hasError: false, message: '' });
+          this.setState({ hasError: false, errorMessage: '' });
         }
       }
-
       render() {
         if (this.state.hasError) {
           return (
-            <div className="p-4 rounded-xl bg-rose-950/90 border border-rose-500/40 text-rose-200 font-mono text-xs">
-              <div className="font-bold text-rose-400 mb-1">Runtime Preview Notice</div>
-              <div className="break-words">{this.state.message}</div>
+            <div className="w-full max-w-sm p-4 rounded-xl bg-amber-950/80 border border-amber-500/40 text-amber-200 font-mono text-xs">
+              <div className="font-bold text-amber-400 mb-1">Preview Runtime Notice</div>
+              <div className="break-words">{this.state.errorMessage}</div>
             </div>
           );
         }
@@ -421,42 +245,40 @@
 
     function compileUserComponent(rawCode) {
       try {
-        let sanitized = String(rawCode || '')
-          .replace(/^\s*import\s+type\s+[\s\S]*?from\s+['"][^'"]+['"];?/gm, '')
-          .replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"];?/gm, '')
-          .replace(/^\s*import\s+['"][^'"]+['"];?/gm, '');
+        let code = rawCode;
+        // Strip JSX block comments {/* ... */}
+        code = code.replace(/\{\s*\/\*[\s\S]*?\*\/\s*\}/g, '');
+        // Strip single-line and multi-line import statements
+        code = code.replace(/^\s*import\s+[\s\S]*?from\s+['"][^'"]+['"]\s*;?/gm, '');
+        code = code.replace(/^\s*import\s+['"][^'"]+['"]\s*;?/gm, '');
 
-        let defaultExportName = null;
-        sanitized = sanitized
-          .replace(/export\s+default\s+function\s+([A-Za-z0-9_$]+)/g, (_, fnName) => {
-            defaultExportName = fnName;
-            return `function ${fnName}`;
-          })
-          .replace(/export\s+default\s+class\s+([A-Za-z0-9_$]+)/g, (_, clsName) => {
-            defaultExportName = clsName;
-            return `class ${clsName}`;
-          })
-          .replace(/export\s+default\s+([A-Za-z0-9_$]+)\s*;?/g, (_, ident) => {
-            defaultExportName = ident;
-            return `return ${ident};`;
-          })
-          .replace(/export\s+default\s+/g, 'return ')
-          .replace(/export\s+(?=(const|let|var|function|class)\b)/g, '');
+        let exportedName = null;
+        // Handle `export default function Name`
+        code = code.replace(/export\s+default\s+function\s+([A-Za-z0-9_$]+)/g, (_, fnName) => {
+          exportedName = fnName;
+          return `function ${fnName}`;
+        });
+        // Handle `export default Identifier;`
+        code = code.replace(/export\s+default\s+([A-Za-z0-9_$]+)\s*;?/g, (_, idName) => {
+          exportedName = idName;
+          return '';
+        });
+        // Strip remaining named `export` keywords
+        code = code.replace(/^\s*export\s+(const|let|var|function|class)\s+/gm, '$1 ');
 
-        if (defaultExportName && !new RegExp(`\\breturn\\s+${defaultExportName}\\b`).test(sanitized)) {
-          sanitized += `\nreturn ${defaultExportName};`;
+        if (!exportedName) {
+          const fnMatches = [...code.matchAll(/function\s+([A-Z][A-Za-z0-9_$]*)/g)];
+          const constMatches = [...code.matchAll(/(?:const|let|var)\s+([A-Z][A-Za-z0-9_$]*)\s*=/g)];
+          if (fnMatches.length > 0) exportedName = fnMatches[fnMatches.length - 1][1];
+          else if (constMatches.length > 0) exportedName = constMatches[constMatches.length - 1][1];
         }
 
-        const transformed = Babel.transform(sanitized, {
+        const transformed = Babel.transform(code, {
           presets: [['react', { runtime: 'classic' }]],
-          parserOpts: {
-            allowReturnOutsideFunction: true,
-          },
+          parserOpts: { allowReturnOutsideFunction: true },
           sourceType: 'script',
         }).code;
 
-        const exportsObj = {};
-        const moduleObj = { exports: exportsObj };
         const scope = {
           React,
           useState,
@@ -464,804 +286,1760 @@
           useRef,
           useMemo,
           useCallback,
-          ...RN_COMPONENTS,
-          exports: exportsObj,
-          module: moduleObj,
-          require: (modName) => {
-            if (modName === 'react') {
-              return { default: React, ...React, useState, useEffect, useRef, useMemo, useCallback };
-            }
-            if (modName === 'react-native') {
-              return RN_COMPONENTS;
-            }
-            return {};
-          },
         };
 
         const prelude = Object.keys(scope)
-          .filter((key) => !new RegExp(`\\b(?:const|let|var|function|class)\\s+${key}\\b`).test(transformed))
-          .map((key) => `var ${key} = __SCOPE__.${key};`)
+          .filter((k) => !new RegExp(`\\b(?:const|let|var|function)\\s+${k}\\b`).test(code))
+          .map((k) => `var ${k} = __SCOPE__.${k};`)
           .join('\n');
 
-        const factory = new Function('__SCOPE__', `${prelude}\n${transformed}`);
-        const exported =
-          factory(scope) ||
-          moduleObj.exports?.default ||
-          (typeof moduleObj.exports === 'function' ? moduleObj.exports : null) ||
-          exportsObj.default;
-
-        if (typeof exported !== 'function') {
-          return {
-            Component: null,
-            error: 'Could not find a valid React component exported via "export default ComponentName;".',
+        const wrappedBody = `
+          ${prelude}
+          var exports = {};
+          var module = { exports: exports };
+          var require = function(mod) {
+            if (mod === 'react') return __SCOPE__.React;
+            return {};
           };
-        }
+          ${transformed}
+          return typeof ${exportedName || 'App'} !== 'undefined'
+            ? ${exportedName || 'App'}
+            : (module.exports.default || module.exports || exports.default);
+        `;
 
-        return { Component: exported, error: null };
+        const factory = new Function('__SCOPE__', wrappedBody);
+        const Comp = factory(scope);
+        if (typeof Comp !== 'function') {
+          return { Component: null, error: 'Make sure your component function returns JSX.' };
+        }
+        return { Component: Comp, error: null };
       } catch (err) {
-        return {
-          Component: null,
-          error: err?.message || 'Unknown JSX compilation error',
-        };
+        return { Component: null, error: err.message };
       }
     }
 
     // =========================================================================
-    // 3. CURRICULUM DATA (50 Progressive Scrim-Style Labs: 25 Web + 25 Native)
+    // 3. 25 INTERACTIVE REACT WEB LABS CURRICULUM
     // =========================================================================
-    const BASE_LEVELS = [
+    const LEVELS = [
       {
         id: 1,
-        track: 'React Web',
-        badgeTitle: 'JSX Novice',
+        title: 'JSX & Dynamic Expressions',
+        subtitle: 'Embed JavaScript values inside HTML-like JSX markup',
         xp: 100,
-        duration: '2 min',
-        title: 'JSX & Your First Component',
-        subtitle: 'Build a Developer Identity Card using JSX expressions',
+        badgeTitle: 'JSX Novice',
         concept: {
-          heading: 'How JSX Works in React',
-          body: 'JSX lets you write HTML-like markup directly inside JavaScript functions. Wrap dynamic JavaScript variables or expressions inside curly braces { }.',
-          comparison: null,
+          heading: 'Curly Braces { } in JSX',
+          body: 'React components return JSX. Anything inside curly braces { } is evaluated as live JavaScript—variables, math, or template strings.',
         },
         tasks: [
-          'Replace the placeholder name "Anonymous Coder" with your own name or handle.',
-          'Set the role variable to "Frontend Engineer" (or any custom role).',
-          'Render the dynamic {xp} variable inside the badge pill.',
+          'Update studentName to your own name (or any non-empty string).',
+          'Render {xp + 50} inside the XP badge paragraph.',
         ],
-        hint: 'Use curly braces {role} and {xp} inside JSX tags to inject JavaScript variables into your UI!',
-        starterCode: `function DeveloperCard() {
-  const name = "Anonymous Coder";
-  const role = "React Explorer";
-  const xp = 250;
+        hint: 'Replace "Guest" with your name and change {xp} to {xp + 50}.',
+        starterCode: `function WelcomeBanner() {
+  const studentName = "Guest";
+  const xp = 100;
 
   return (
-    <div className="p-6 max-w-sm mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl shadow-xl text-center">
-      <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-2xl font-bold text-white shadow-lg">
-        {name[0]}
-      </div>
-      {/* 1. Update name above & render role below */}
-      <h2 className="text-xl font-bold text-white">{name}</h2>
-      <p className="text-sm text-cyan-400 font-medium mt-1">
-        Put role here
-      </p>
-
-      {/* 2. Display the dynamic {xp} variable inside this pill */}
-      <div className="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-xs font-semibold">
-        ⚡ 0 XP Earned
-      </div>
+    <div className="p-6 rounded-2xl bg-slate-800 border border-slate-700 text-center space-y-2">
+      <h2 className="text-xl font-bold text-white">Mingalabar, {studentName}!</h2>
+      <p className="text-sm text-cyan-300">Starting Bonus: {xp} XP</p>
     </div>
   );
-}
-
-export default DeveloperCard;`,
-        solutionCode: `function DeveloperCard() {
-  const name = "Ada Lovelace";
-  const role = "Frontend Engineer";
-  const xp = 250;
+}`,
+        solutionCode: `function WelcomeBanner() {
+  const studentName = "Aung Aung";
+  const xp = 100;
 
   return (
-    <div className="p-6 max-w-sm mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl shadow-xl text-center">
-      <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-gradient-to-tr from-purple-500 to-cyan-400 flex items-center justify-center text-2xl font-bold text-white shadow-lg">
-        {name[0]}
-      </div>
-      <h2 className="text-xl font-bold text-white">{name}</h2>
-      <p className="text-sm text-cyan-400 font-medium mt-1">
-        {role}
-      </p>
-
-      <div className="mt-4 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-500/40 text-purple-300 text-xs font-semibold">
-        ⚡ {xp} XP Earned
-      </div>
+    <div className="p-6 rounded-2xl bg-slate-800 border border-slate-700 text-center space-y-2">
+      <h2 className="text-xl font-bold text-white">Mingalabar, {studentName}!</h2>
+      <p className="text-sm text-cyan-300">Starting Bonus: {xp + 50} XP</p>
     </div>
   );
-}
-
-export default DeveloperCard;`,
-        validate: ({ code, container }) => {
-          const text = container.innerText || '';
-          if (text.includes('Anonymous Coder')) {
-            return { pass: false, message: 'Change "Anonymous Coder" to your own custom name!' };
+}`,
+        validate({ code, container }) {
+          const text = container.textContent || '';
+          if (text.includes('Mingalabar, Guest!')) {
+            return { pass: false, message: 'Change studentName from "Guest" to a custom name.' };
           }
-          if (text.includes('Put role here') || !/\{role\}/.test(code)) {
-            return { pass: false, message: 'Render the {role} variable inside the subtitle paragraph.' };
+          if (!code.includes('xp + 50') && !text.includes('150 XP')) {
+            return { pass: false, message: 'Render {xp + 50} so the bonus reads 150 XP.' };
           }
-          if (!/\{xp\}/.test(code) || !text.includes('250')) {
-            return { pass: false, message: 'Render the dynamic {xp} variable inside the XP badge!' };
-          }
-          return { pass: true, message: 'Awesome! You mastered JSX expressions and rendered dynamic data.' };
+          return { pass: true, message: 'Awesome! JSX expressions evaluated dynamically.' };
         },
       },
-
       {
         id: 2,
-        track: 'React Web',
-        badgeTitle: 'Prop Architect',
-        xp: 150,
-        duration: '3 min',
         title: 'Props & Component Composition',
-        subtitle: 'Pass custom props to reusable QuestCard components',
+        subtitle: 'Pass reusable data into child components',
+        xp: 120,
+        badgeTitle: 'Prop Architect',
         concept: {
-          heading: 'Reusable Components with Props',
-          body: 'Props (properties) are like arguments passed into React components. Destructure them in the function parameter: function QuestCard({ title, difficulty, reward }).',
-          comparison: null,
+          heading: 'Component Props',
+          body: 'Props let you pass data from a parent component into a child component just like HTML attributes.',
         },
         tasks: [
-          'Destructure { title, difficulty, reward } in the QuestCard component.',
-          'Render at least 3 <QuestCard /> components inside QuestBoard.',
-          'Give each QuestCard unique title, difficulty, and reward props.',
+          'Pass role="Frontend Engineer" to the <CourseCard /> component.',
+          'Render {role} inside CourseCard.',
         ],
-        hint: 'In QuestCard({ title, difficulty, reward }), use {title}, {difficulty}, and {reward} inside the JSX.',
-        starterCode: `function QuestCard({ title, difficulty, reward }) {
+        hint: 'Add role="Frontend Engineer" on <CourseCard ... /> and display {role} inside the card.',
+        starterCode: `function CourseCard({ title, role }) {
   return (
-    <div className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-xl flex items-center justify-between hover:border-purple-500/50 transition">
-      <div>
-        <h3 className="font-semibold text-white text-sm">
-          {/* Render the title prop here */}
-          Quest Title
-        </h3>
-        <span className="text-xs text-slate-400">
-          Difficulty: {/* Render difficulty */}
-        </span>
-      </div>
-      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-mono font-bold">
-        +{/* Render reward */} XP
-      </span>
+    <div className="p-5 rounded-xl bg-slate-800 border border-purple-500/40 space-y-1.5">
+      <span className="text-xs uppercase tracking-wider text-purple-300 font-bold">Hornbill Track</span>
+      <h3 className="text-lg font-bold text-white">{title}</h3>
+      <p className="text-xs text-slate-300">Career Path: {role || "Unassigned"}</p>
     </div>
   );
 }
 
-function QuestBoard() {
+function App() {
+  return <CourseCard title="Modern React Web" />;
+}`,
+        solutionCode: `function CourseCard({ title, role }) {
   return (
-    <div className="w-full max-w-md mx-auto space-y-3">
-      <h2 className="text-sm uppercase tracking-wider text-slate-400 font-bold mb-2">
-        Active React Quests
-      </h2>
-      <QuestCard title="Master JSX" difficulty="Easy" reward={100} />
-      {/* Add 2 more <QuestCard /> components with custom props below */}
-      
+    <div className="p-5 rounded-xl bg-slate-800 border border-purple-500/40 space-y-1.5">
+      <span className="text-xs uppercase tracking-wider text-purple-300 font-bold">Hornbill Track</span>
+      <h3 className="text-lg font-bold text-white">{title}</h3>
+      <p className="text-xs text-slate-300">Career Path: {role || "Unassigned"}</p>
     </div>
   );
 }
 
-export default QuestBoard;`,
-        solutionCode: `function QuestCard({ title, difficulty, reward }) {
-  return (
-    <div className="p-4 bg-slate-800/90 border border-slate-700/80 rounded-xl flex items-center justify-between hover:border-purple-500/50 transition">
-      <div>
-        <h3 className="font-semibold text-white text-sm">
-          {title}
-        </h3>
-        <span className="text-xs text-slate-400">
-          Difficulty: {difficulty}
-        </span>
-      </div>
-      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 text-xs font-mono font-bold">
-        +{reward} XP
-      </span>
-    </div>
-  );
-}
-
-function QuestBoard() {
-  return (
-    <div className="w-full max-w-md mx-auto space-y-3">
-      <h2 className="text-sm uppercase tracking-wider text-slate-400 font-bold mb-2">
-        Active React Quests
-      </h2>
-      <QuestCard title="Master JSX" difficulty="Easy" reward={100} />
-      <QuestCard title="Pass Dynamic Props" difficulty="Medium" reward={150} />
-      <QuestCard title="Conquer useState" difficulty="Hard" reward={250} />
-    </div>
-  );
-}
-
-export default QuestBoard;`,
-        validate: ({ code, container }) => {
-          const cards = container.querySelectorAll('h3');
-          const text = container.innerText || '';
-          if (text.includes('Quest Title')) {
-            return { pass: false, message: 'Replace "Quest Title" with the {title} prop inside QuestCard.' };
+function App() {
+  return <CourseCard title="Modern React Web" role="Frontend Engineer" />;
+}`,
+        validate({ container }) {
+          const text = container.textContent || '';
+          if (!text.includes('Frontend Engineer')) {
+            return { pass: false, message: 'Pass role="Frontend Engineer" into <CourseCard />.' };
           }
-          if (!/\{difficulty\}/.test(code) || !/\{reward\}/.test(code)) {
-            return { pass: false, message: 'Make sure both {difficulty} and {reward} props are rendered inside QuestCard.' };
-          }
-          if (cards.length < 3) {
-            return { pass: false, message: `Found ${cards.length} quest card(s). Render at least 3 <QuestCard /> items!` };
-          }
-          return { pass: true, message: 'Clean composition! Your QuestCard component is now reusable across any data.' };
+          return { pass: true, message: 'Great job! Props flow cleanly from parent to child.' };
         },
       },
-
       {
         id: 3,
-        track: 'React Web',
-        badgeTitle: 'State Alchemist',
-        xp: 200,
-        duration: '4 min',
         title: 'Interactive State with useState',
-        subtitle: 'Bring a Live Clap & Streak Counter to life',
+        subtitle: 'Give components reactive memory that triggers re-renders',
+        xp: 140,
+        badgeTitle: 'State Handler',
         concept: {
-          heading: 'Component Memory with useState',
-          body: 'useState(initialValue) returns [value, setValue]. Calling setValue triggers React to smoothly re-render your UI with the updated state.',
-          comparison: null,
+          heading: 'The useState Hook',
+          body: 'const [count, setCount] = useState(0) returns the current state value and a setter function that re-renders the UI.',
         },
         tasks: [
-          'Initialize state using const [claps, setClaps] = useState(0).',
-          'Attach an onClick handler to increment claps when clicked.',
-          'Add a Reset button that sets claps back to 0.',
-          'Test your app in the live preview by clicking Clap at least once!',
+          'Wire the "+1 Clap" button onClick to increment count.',
+          'Click the button in the Live Preview until count reaches at least 3.',
         ],
-        hint: 'Use onClick={() => setClaps(claps + 1)} on the Clap button, and onClick={() => setClaps(0)} on Reset.',
+        hint: 'Use onClick={() => setCount(count + 1)} on the button, then click it 3 times in the preview!',
         starterCode: `function ClapCounter() {
-  // 1. Initialize claps state with useState(0)
-  const [claps, setClaps] = useState(0);
+  const [count, setCount] = useState(0);
 
   return (
-    <div className="p-6 max-w-sm mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl text-center shadow-xl">
-      <div className="text-4xl mb-2">👏</div>
-      <h2 className="text-lg font-bold text-white">Scrim Applause</h2>
-      <p className="text-3xl font-extrabold text-cyan-400 my-3 font-mono">
-        {claps}
-      </p>
-
-      <div className="flex gap-3 justify-center mt-4">
-        {/* 2. Add onClick to increment claps */}
-        <button
-          onClick={() => {}}
-          className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-sm transition cursor-pointer"
-        >
-          👏 Clap +1
-        </button>
-
-        {/* 3. Add onClick to reset claps to 0 */}
-        <button
-          onClick={() => {}}
-          className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold text-sm transition cursor-pointer"
-        >
-          Reset
-        </button>
-      </div>
+    <div className="p-6 rounded-2xl bg-slate-800 border border-slate-700 text-center space-y-4">
+      <div className="text-3xl font-extrabold text-amber-400">👏 {count}</div>
+      <button
+        onClick={() => {}}
+        className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-bold"
+      >
+        +1 Clap
+      </button>
     </div>
   );
-}
-
-export default ClapCounter;`,
+}`,
         solutionCode: `function ClapCounter() {
-  const [claps, setClaps] = useState(0);
+  const [count, setCount] = useState(0);
 
   return (
-    <div className="p-6 max-w-sm mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl text-center shadow-xl">
-      <div className="text-4xl mb-2">👏</div>
-      <h2 className="text-lg font-bold text-white">Scrim Applause</h2>
-      <p className="text-3xl font-extrabold text-cyan-400 my-3 font-mono">
-        {claps}
-      </p>
+    <div className="p-6 rounded-2xl bg-slate-800 border border-slate-700 text-center space-y-4">
+      <div className="text-3xl font-extrabold text-amber-400">👏 {count}</div>
+      <button
+        onClick={() => setCount(count + 1)}
+        className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-bold"
+      >
+        +1 Clap
+      </button>
+    </div>
+  );
+}`,
+        validate({ container }) {
+          const match = (container.textContent || '').match(/👏\s*(\d+)/);
+          const val = match ? parseInt(match[1], 10) : 0;
+          if (val < 3) {
+            return { pass: false, message: `Current claps: ${val}. Wire setCount and click "+1 Clap" at least 3 times!` };
+          }
+          return { pass: true, message: 'Interactive state mastered! Re-rendering works smoothly.' };
+        },
+      },
+      {
+        id: 4,
+        title: 'Conditional Rendering (? : & &&)',
+        subtitle: 'Toggle UI states dynamically using ternary expressions',
+        xp: 140,
+        badgeTitle: 'Logic Weaver',
+        concept: {
+          heading: 'Ternary & Short-Circuit JSX',
+          body: 'Use {isOnline ? "Online" : "Offline"} to switch between two UI views based on boolean state.',
+        },
+        tasks: [
+          'Toggle online state when clicking the status button.',
+          'Display "Online" when true and "Offline" when false.',
+        ],
+        hint: 'Call setOnline(!online) inside onClick and use {online ? "Online" : "Offline"}.',
+        starterCode: `function MentorStatus() {
+  const [online, setOnline] = useState(false);
 
-      <div className="flex gap-3 justify-center mt-4">
-        <button
-          onClick={() => setClaps(claps + 1)}
-          className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-semibold text-sm transition cursor-pointer"
-        >
-          👏 Clap +1
-        </button>
-
-        <button
-          onClick={() => setClaps(0)}
-          className="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-semibold text-sm transition cursor-pointer"
-        >
-          Reset
-        </button>
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-sm font-bold text-white">
+        Mentor Status: <span className="text-cyan-300">Unknown</span>
       </div>
+      <button
+        onClick={() => {}}
+        className="px-4 py-2 rounded-lg bg-cyan-600 text-white text-xs font-bold"
+      >
+        Toggle Availability
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function MentorStatus() {
+  const [online, setOnline] = useState(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-sm font-bold text-white">
+        Mentor Status: <span className="text-cyan-300">{online ? "Online" : "Offline"}</span>
+      </div>
+      <button
+        onClick={() => setOnline(!online)}
+        className="px-4 py-2 rounded-lg bg-cyan-600 text-white text-xs font-bold"
+      >
+        Toggle Availability
+      </button>
+    </div>
+  );
+}`,
+        validate({ code, container }) {
+          const text = container.textContent || '';
+          if (!code.includes('setOnline')) {
+            return { pass: false, message: 'Call setOnline(!online) when the button is clicked.' };
+          }
+          if (!text.includes('Online') && !text.includes('Offline')) {
+            return { pass: false, message: 'Render either "Online" or "Offline" conditionally.' };
+          }
+          return { pass: true, message: 'Conditional rendering works like a charm!' };
+        },
+      },
+      {
+        id: 5,
+        title: 'Rendering Lists with .map() & Keys',
+        subtitle: 'Transform data arrays into dynamic JSX elements',
+        xp: 150,
+        badgeTitle: 'List Mapper',
+        concept: {
+          heading: 'Array.prototype.map() in JSX',
+          body: 'Use items.map(item => <li key={item}>{item}</li>) to render lists efficiently with unique keys.',
+        },
+        tasks: [
+          'Add "Mandalay" to the hubs array.',
+          'Map over hubs to render an <li> with key={hub} for each city.',
+        ],
+        hint: 'Add "Mandalay" to hubs and use hubs.map((hub) => <li key={hub}>{hub}</li>).',
+        starterCode: `function MyanmarTechHubs() {
+  const hubs = ["Yangon", "Naypyitaw"];
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+      <h3 className="text-sm font-bold text-amber-300">Hornbill Tech Hubs</h3>
+      <ul className="space-y-1 text-xs text-slate-200 list-disc pl-4">
+        <li>Yangon</li>
+      </ul>
+    </div>
+  );
+}`,
+        solutionCode: `function MyanmarTechHubs() {
+  const hubs = ["Yangon", "Naypyitaw", "Mandalay"];
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+      <h3 className="text-sm font-bold text-amber-300">Hornbill Tech Hubs</h3>
+      <ul className="space-y-1 text-xs text-slate-200 list-disc pl-4">
+        {hubs.map((hub) => (
+          <li key={hub}>{hub}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}`,
+        validate({ code, container }) {
+          const text = container.textContent || '';
+          if (!code.includes('.map(')) {
+            return { pass: false, message: 'Use hubs.map(...) to render the list dynamically.' };
+          }
+          if (!text.includes('Mandalay') || !text.includes('Yangon')) {
+            return { pass: false, message: 'Include "Yangon", "Naypyitaw", and "Mandalay" in the rendered list.' };
+          }
+          return { pass: true, message: 'Dynamic list rendering with keys verified!' };
+        },
+      },
+      {
+        id: 6,
+        title: 'Controlled Form Inputs',
+        subtitle: 'Bind input value and onChange to React state',
+        xp: 150,
+        badgeTitle: 'Form Crafter',
+        concept: {
+          heading: 'Single Source of Truth',
+          body: 'A controlled <input> sets value={text} and updates state via onChange={(e) => setText(e.target.value)}.',
+        },
+        tasks: [
+          'Connect value={handle} and onChange={(e) => setHandle(e.target.value)} on the input.',
+          'Type any handle into the live input preview.',
+        ],
+        hint: 'Add value={handle} and onChange={(e) => setHandle(e.target.value)} to <input />.',
+        starterCode: `function LiveBadgeForm() {
+  const [handle, setHandle] = useState("");
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        type="text"
+        placeholder="Enter developer handle..."
+        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <div className="text-xs text-emerald-300 font-mono">
+        Badge Preview: @{handle || "anonymous"}
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function LiveBadgeForm() {
+  const [handle, setHandle] = useState("");
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        type="text"
+        value={handle}
+        onChange={(e) => setHandle(e.target.value)}
+        placeholder="Enter developer handle..."
+        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <div className="text-xs text-emerald-300 font-mono">
+        Badge Preview: @{handle || "anonymous"}
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('onChange') || !code.includes('setHandle')) {
+            return { pass: false, message: 'Bind value={handle} and onChange={(e) => setHandle(e.target.value)}.' };
+          }
+          return { pass: true, message: 'Controlled input synced with React state!' };
+        },
+      },
+      {
+        id: 7,
+        title: 'Derived State & Array Filtering',
+        subtitle: 'Compute filtered results on the fly without extra state',
+        xp: 160,
+        badgeTitle: 'Data Filter',
+        concept: {
+          heading: 'Derived Values',
+          body: 'Instead of duplicating filtered arrays in state, compute const visible = items.filter(...) during render.',
+        },
+        tasks: [
+          'Filter courses using query.toLowerCase().',
+          'Render the filtered list of matching courses.',
+        ],
+        hint: 'const visible = courses.filter(c => c.toLowerCase().includes(query.toLowerCase()));',
+        starterCode: `function CourseFilter() {
+  const [query, setQuery] = useState("");
+  const courses = ["React Basics", "Hooks Deep Dive", "TypeScript Pro", "UI Architecture"];
+  const visible = courses;
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Filter courses..."
+        className="w-full px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <ul className="space-y-1 text-xs text-slate-200">
+        {visible.map((c) => <li key={c}>• {c}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        solutionCode: `function CourseFilter() {
+  const [query, setQuery] = useState("");
+  const courses = ["React Basics", "Hooks Deep Dive", "TypeScript Pro", "UI Architecture"];
+  const visible = courses.filter((c) => c.toLowerCase().includes(query.toLowerCase()));
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Filter courses..."
+        className="w-full px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <ul className="space-y-1 text-xs text-slate-200">
+        {visible.map((c) => <li key={c}>• {c}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('.filter(')) {
+            return { pass: false, message: 'Use courses.filter(...) to derive matching courses from query.' };
+          }
+          return { pass: true, message: 'Clean derived state! Zero redundant useState calls.' };
+        },
+      },
+      {
+        id: 8,
+        title: 'Side Effects with useEffect',
+        subtitle: 'Synchronize React state with external browser APIs',
+        xp: 160,
+        badgeTitle: 'Effect Specialist',
+        concept: {
+          heading: 'useEffect Dependency Array',
+          body: 'useEffect(() => { ... }, [deps]) runs after render whenever a dependency changes.',
+        },
+        tasks: [
+          'Use useEffect to update document.title whenever level changes.',
+          'Click "Level Up" in the preview to increment level.',
+        ],
+        hint: 'Add useEffect(() => { document.title = `Level ${level}`; }, [level]);',
+        starterCode: `function MilestoneTracker() {
+  const [level, setLevel] = useState(1);
+
+  // Add useEffect here to sync document.title
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-lg font-bold text-purple-300">Current Level: {level}</div>
+      <button
+        onClick={() => setLevel(level + 1)}
+        className="px-4 py-2 rounded-lg bg-purple-600 text-white text-xs font-bold"
+      >
+        Level Up
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function MilestoneTracker() {
+  const [level, setLevel] = useState(1);
+
+  useEffect(() => {
+    document.title = \`Level \${level}\`;
+  }, [level]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-lg font-bold text-purple-300">Current Level: {level}</div>
+      <button
+        onClick={() => setLevel(level + 1)}
+        className="px-4 py-2 rounded-lg bg-purple-600 text-white text-xs font-bold"
+      >
+        Level Up
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('useEffect')) {
+            return { pass: false, message: 'Add a useEffect hook that updates document.title when level changes.' };
+          }
+          return { pass: true, message: 'Side effect synchronized with dependency tracking!' };
+        },
+      },
+      {
+        id: 9,
+        title: 'Timers & Cleanup Functions',
+        subtitle: 'Prevent memory leaks when unmounting intervals',
+        xp: 170,
+        badgeTitle: 'Lifecycle Guardian',
+        concept: {
+          heading: 'Effect Cleanup',
+          body: 'Return a cleanup function () => clearInterval(id) from useEffect to stop active timers cleanly.',
+        },
+        tasks: [
+          'Start a 1000ms interval when running is true.',
+          'Return () => clearInterval(id) inside useEffect.',
+        ],
+        hint: 'Inside useEffect, if (!running) return; const id = setInterval(() => setSeconds(s => s + 1), 1000); return () => clearInterval(id);',
+        starterCode: `function StudyStopwatch() {
+  const [seconds, setSeconds] = useState(0);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    // Set up setInterval and cleanup
+  }, [running]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-2xl font-mono font-bold text-cyan-300">{seconds}s</div>
+      <button
+        onClick={() => setRunning(!running)}
+        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+      >
+        {running ? "Pause" : "Start Timer"}
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function StudyStopwatch() {
+  const [seconds, setSeconds] = useState(0);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-2xl font-mono font-bold text-cyan-300">{seconds}s</div>
+      <button
+        onClick={() => setRunning(!running)}
+        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+      >
+        {running ? "Pause" : "Start Timer"}
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setInterval') || !code.includes('clearInterval')) {
+            return { pass: false, message: 'Use setInterval and return a clearInterval cleanup function.' };
+          }
+          return { pass: true, message: 'Zero memory leaks! Interval cleanup implemented properly.' };
+        },
+      },
+      {
+        id: 10,
+        title: 'Dynamic CSS Classes & Styling',
+        subtitle: 'Adapt component appearance based on active state',
+        xp: 150,
+        badgeTitle: 'UI Stylist',
+        concept: {
+          heading: 'Conditional className',
+          body: 'Combine static Tailwind classes with ternary expressions to highlight active states.',
+        },
+        tasks: [
+          'Toggle isLarge when clicking the button.',
+          'Apply "text-2xl text-amber-300" when isLarge is true.',
+        ],
+        hint: 'Use className={isLarge ? "text-2xl font-bold text-amber-300" : "text-sm text-slate-300"}.',
+        starterCode: `function TypographyBoard() {
+  const [isLarge, setIsLarge] = useState(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <p className="text-sm text-slate-300">Hornbill Design System</p>
+      <button
+        onClick={() => setIsLarge(!isLarge)}
+        className="px-3 py-1.5 rounded bg-indigo-600 text-white text-xs font-bold"
+      >
+        Switch Size
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function TypographyBoard() {
+  const [isLarge, setIsLarge] = useState(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <p className={isLarge ? "text-2xl font-bold text-amber-300" : "text-sm text-slate-300"}>
+        Hornbill Design System
+      </p>
+      <button
+        onClick={() => setIsLarge(!isLarge)}
+        className="px-3 py-1.5 rounded bg-indigo-600 text-white text-xs font-bold"
+      >
+        Switch Size
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('isLarge ?')) {
+            return { pass: false, message: 'Use a ternary expression with isLarge on className.' };
+          }
+          return { pass: true, message: 'Dynamic styling responds cleanly to state!' };
+        },
+      },
+      {
+        id: 11,
+        title: 'Component Composition & {children}',
+        subtitle: 'Build flexible wrapper containers using props.children',
+        xp: 160,
+        badgeTitle: 'Slot Designer',
+        concept: {
+          heading: 'The Special children Prop',
+          body: 'Any JSX nested between <GlassCard>...</GlassCard> is passed automatically as the children prop.',
+        },
+        tasks: [
+          'Render {children} inside the GlassCard wrapper div.',
+          'Pass a paragraph inside <GlassCard> in App.',
+        ],
+        hint: 'Add {children} inside GlassCard and place <p>React Mastery</p> inside <GlassCard>...</GlassCard>.',
+        starterCode: `function GlassCard({ title, children }) {
+  return (
+    <div className="p-5 rounded-2xl bg-slate-800/90 border border-cyan-500/30 space-y-2">
+      <h3 className="text-sm font-bold text-cyan-300">{title}</h3>
+      {/* Render children below */}
     </div>
   );
 }
 
-export default ClapCounter;`,
-        validate: ({ code, container }) => {
-          if (!/setClaps/.test(code)) {
-            return { pass: false, message: 'Call setClaps(...) inside your button onClick handlers!' };
+function App() {
+  return <GlassCard title="Student Announcement" />;
+}`,
+        solutionCode: `function GlassCard({ title, children }) {
+  return (
+    <div className="p-5 rounded-2xl bg-slate-800/90 border border-cyan-500/30 space-y-2">
+      <h3 className="text-sm font-bold text-cyan-300">{title}</h3>
+      {children}
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <GlassCard title="Student Announcement">
+      <p className="text-xs text-slate-200">Welcome to the Hornbill React Cohort!</p>
+    </GlassCard>
+  );
+}`,
+        validate({ code, container }) {
+          if (!code.includes('{children}')) {
+            return { pass: false, message: 'Render {children} inside GlassCard.' };
           }
-          const numEl = container.querySelector('p');
-          const currentVal = parseInt(numEl?.innerText || '0', 10);
-          if (currentVal < 1) {
-            return { pass: false, message: 'Click the "👏 Clap +1" button in the Live Preview to test your state!' };
+          if ((container.textContent || '').trim() === 'Student Announcement') {
+            return { pass: false, message: 'Nest child JSX elements inside <GlassCard>...</GlassCard>.' };
           }
-          return { pass: true, message: `Woohoo! ${currentVal} claps recorded. State updates re-render the UI seamlessly.` };
+          return { pass: true, message: 'Composition with {children} unlocked!' };
+        },
+      },
+      {
+        id: 12,
+        title: 'Immutable Object State Updates',
+        subtitle: 'Update nested properties safely with the spread operator',
+        xp: 170,
+        badgeTitle: 'Immutability Pro',
+        concept: {
+          heading: 'Spread Operator {...prev}',
+          body: 'Never mutate state objects directly. Create a fresh copy: setProfile({ ...profile, verified: true }).',
+        },
+        tasks: [
+          'Update profile using { ...profile, verified: true } when clicking Verify.',
+        ],
+        hint: 'onClick={() => setProfile({ ...profile, verified: true })}',
+        starterCode: `function ProfileEditor() {
+  const [profile, setProfile] = useState({ name: "Thura", verified: false });
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3 text-center">
+      <div className="text-sm font-bold text-white">
+        {profile.name} {profile.verified ? "✅" : "⏳"}
+      </div>
+      <button
+        onClick={() => {}}
+        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+      >
+        Verify Account
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function ProfileEditor() {
+  const [profile, setProfile] = useState({ name: "Thura", verified: false });
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3 text-center">
+      <div className="text-sm font-bold text-white">
+        {profile.name} {profile.verified ? "✅" : "⏳"}
+      </div>
+      <button
+        onClick={() => setProfile({ ...profile, verified: true })}
+        className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold"
+      >
+        Verify Account
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('...profile')) {
+            return { pass: false, message: 'Spread existing properties with { ...profile, verified: true }.' };
+          }
+          return { pass: true, message: 'Immutable object state update mastered!' };
+        },
+      },
+      {
+        id: 13,
+        title: 'Immutable Array CRUD Operations',
+        subtitle: 'Add and remove items in state without .push() or .splice()',
+        xp: 180,
+        badgeTitle: 'Array Commander',
+        concept: {
+          heading: 'Spread & Filter for Arrays',
+          body: 'Add items with [...todos, newItem] and delete items with todos.filter((_, idx) => idx !== targetIdx).',
+        },
+        tasks: [
+          'Implement addTask using [...todos, "Review Hooks"].',
+          'Render all todos in the list.',
+        ],
+        hint: 'const addTask = () => setTodos([...todos, "Review Hooks"]);',
+        starterCode: `function SprintTodos() {
+  const [todos, setTodos] = useState(["Learn JSX", "Build Counter"]);
+
+  const addTask = () => {
+    // Add "Review Hooks" immutably
+  };
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <button onClick={addTask} className="px-3 py-1.5 rounded bg-purple-600 text-white text-xs font-bold">
+        + Add Sprint Task
+      </button>
+      <ul className="text-xs text-slate-200 space-y-1">
+        {todos.map((t, i) => <li key={i}>✓ {t}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        solutionCode: `function SprintTodos() {
+  const [todos, setTodos] = useState(["Learn JSX", "Build Counter"]);
+
+  const addTask = () => {
+    setTodos([...todos, "Review Hooks"]);
+  };
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <button onClick={addTask} className="px-3 py-1.5 rounded bg-purple-600 text-white text-xs font-bold">
+        + Add Sprint Task
+      </button>
+      <ul className="text-xs text-slate-200 space-y-1">
+        {todos.map((t, i) => <li key={i}>✓ {t}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('...todos')) {
+            return { pass: false, message: 'Use [...todos, "Review Hooks"] to append immutably.' };
+          }
+          return { pass: true, message: 'Immutable array operations nailed!' };
+        },
+      },
+      {
+        id: 14,
+        title: 'Lifting State Up',
+        subtitle: 'Share synchronized state between sibling components',
+        xp: 180,
+        badgeTitle: 'State Architect',
+        concept: {
+          heading: 'Single Shared Parent State',
+          body: 'When two sibling components need the same data, lift useState up into their closest common parent.',
+        },
+        tasks: [
+          'Pass qty and setQty from WorkshopCheckout down to QuantityControl.',
+          'Display the live total price (qty * 25).',
+        ],
+        hint: 'Pass qty={qty} onIncrement={() => setQty(qty + 1)} into <QuantityControl />.',
+        starterCode: `function QuantityControl({ qty, onIncrement }) {
+  return (
+    <button onClick={onIncrement} className="px-3 py-1.5 rounded bg-cyan-600 text-white text-xs font-bold">
+      Seats: {qty} (+1)
+    </button>
+  );
+}
+
+function WorkshopCheckout() {
+  const [qty, setQty] = useState(1);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3 text-center">
+      <QuantityControl qty={qty} onIncrement={() => {}} />
+      <div className="text-sm font-bold text-emerald-300">Total: \${qty * 25}</div>
+    </div>
+  );
+}`,
+        solutionCode: `function QuantityControl({ qty, onIncrement }) {
+  return (
+    <button onClick={onIncrement} className="px-3 py-1.5 rounded bg-cyan-600 text-white text-xs font-bold">
+      Seats: {qty} (+1)
+    </button>
+  );
+}
+
+function WorkshopCheckout() {
+  const [qty, setQty] = useState(1);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3 text-center">
+      <QuantityControl qty={qty} onIncrement={() => setQty(qty + 1)} />
+      <div className="text-sm font-bold text-emerald-300">Total: \${qty * 25}</div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setQty(qty + 1)') && !code.includes('setQty(q => q + 1)')) {
+            return { pass: false, message: 'Pass onIncrement={() => setQty(qty + 1)} down to QuantityControl.' };
+          }
+          return { pass: true, message: 'State lifted cleanly to parent component!' };
+        },
+      },
+      {
+        id: 15,
+        title: 'Interactive Tab Switcher',
+        subtitle: 'Build multi-view navigation with active tab state',
+        xp: 180,
+        badgeTitle: 'Navigation Builder',
+        concept: {
+          heading: 'Tab State Pattern',
+          body: 'Store activeTab in state and conditionally render the matching panel content.',
+        },
+        tasks: [
+          'Update activeTab when clicking each tab button.',
+          'Render the corresponding panel text for "overview" and "syllabus".',
+        ],
+        hint: 'onClick={() => setActiveTab(tab)} and check activeTab === "overview".',
+        starterCode: `function StudentTabs() {
+  const [activeTab, setActiveTab] = useState("overview");
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <div className="flex gap-2">
+        {["overview", "syllabus"].map((tab) => (
+          <button
+            key={tab}
+            onClick={() => {}}
+            className="px-3 py-1 rounded bg-slate-700 text-xs text-white capitalize"
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+      <div className="text-xs text-slate-300">
+        {activeTab === "overview" ? "25 Interactive React Labs" : "Hooks, State & Capstone"}
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function StudentTabs() {
+  const [activeTab, setActiveTab] = useState("overview");
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <div className="flex gap-2">
+        {["overview", "syllabus"].map((tab) => (
+          <button
+            key={tab}
+            onClick={() => setActiveTab(tab)}
+            className={\`px-3 py-1 rounded text-xs capitalize \${activeTab === tab ? "bg-purple-600 text-white font-bold" : "bg-slate-700 text-slate-300"}\`}
+          >
+            {tab}
+          </button>
+        ))}
+      </div>
+      <div className="text-xs text-slate-300">
+        {activeTab === "overview" ? "25 Interactive React Labs" : "Hooks, State & Capstone"}
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setActiveTab')) {
+            return { pass: false, message: 'Call setActiveTab(tab) when a tab button is clicked.' };
+          }
+          return { pass: true, message: 'Interactive tab switcher built!' };
+        },
+      },
+      {
+        id: 16,
+        title: 'Accessible Modal Dialogs',
+        subtitle: 'Control overlay visibility cleanly with boolean state',
+        xp: 180,
+        badgeTitle: 'Overlay Engineer',
+        concept: {
+          heading: 'Conditional Dialog Mounting',
+          body: 'Use {open && <div className="modal">...</div>} so modals mount only when triggered.',
+        },
+        tasks: [
+          'Open the enrollment modal when clicking "Enroll Now".',
+          'Close the modal when clicking "Close".',
+        ],
+        hint: 'Set onClick={() => setOpen(true)} on Enroll Now and onClick={() => setOpen(false)} on Close.',
+        starterCode: `function EnrollModalDemo() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <button onClick={() => {}} className="px-4 py-2 rounded-lg bg-purple-600 text-white text-xs font-bold">
+        Enroll Now
+      </button>
+      {open && (
+        <div className="p-4 rounded-xl bg-slate-900 border border-purple-500/50 space-y-2">
+          <p className="text-xs text-white font-semibold">Seat Reserved at Hornbill Myanmar!</p>
+          <button onClick={() => {}} className="px-3 py-1 rounded bg-slate-700 text-xs text-slate-200">
+            Close
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}`,
+        solutionCode: `function EnrollModalDemo() {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <button onClick={() => setOpen(true)} className="px-4 py-2 rounded-lg bg-purple-600 text-white text-xs font-bold">
+        Enroll Now
+      </button>
+      {open && (
+        <div className="p-4 rounded-xl bg-slate-900 border border-purple-500/50 space-y-2">
+          <p className="text-xs text-white font-semibold">Seat Reserved at Hornbill Myanmar!</p>
+          <button onClick={() => setOpen(false)} className="px-3 py-1 rounded bg-slate-700 text-xs text-slate-200">
+            Close
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setOpen(true)') || !code.includes('setOpen(false)')) {
+            return { pass: false, message: 'Wire both setOpen(true) and setOpen(false).' };
+          }
+          return { pass: true, message: 'Modal open/close lifecycle working!' };
+        },
+      },
+      {
+        id: 17,
+        title: 'FAQ Accordion Pattern',
+        subtitle: 'Track active item index to expand and collapse sections',
+        xp: 190,
+        badgeTitle: 'UI Craftsman',
+        concept: {
+          heading: 'Nullable Active Index',
+          body: 'Store openIdx (number | null). Clicking an open item sets it back to null.',
+        },
+        tasks: [
+          'Toggle openIdx when clicking a question header.',
+          'Render the answer paragraph only when openIdx === i.',
+        ],
+        hint: 'onClick={() => setOpenIdx(openIdx === i ? null : i)}',
+        starterCode: `function FaqAccordion() {
+  const [openIdx, setOpenIdx] = useState(0);
+  const faqs = [
+    { q: "Is React declarative?", a: "Yes! You describe UI for each state." },
+    { q: "Who issues the certificate?", a: "Hornbill Myanmar & Mr. Tin Htoo Zaw." },
+  ];
+
+  return (
+    <div className="p-4 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+      {faqs.map((item, i) => (
+        <div key={i} className="p-2.5 rounded-lg bg-slate-900 border border-slate-700">
+          <button onClick={() => {}} className="w-full text-left text-xs font-bold text-cyan-300">
+            {item.q}
+          </button>
+          {openIdx === i && <p className="text-xs text-slate-300 mt-1.5">{item.a}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}`,
+        solutionCode: `function FaqAccordion() {
+  const [openIdx, setOpenIdx] = useState(0);
+  const faqs = [
+    { q: "Is React declarative?", a: "Yes! You describe UI for each state." },
+    { q: "Who issues the certificate?", a: "Hornbill Myanmar & Mr. Tin Htoo Zaw." },
+  ];
+
+  return (
+    <div className="p-4 rounded-xl bg-slate-800 border border-slate-700 space-y-2">
+      {faqs.map((item, i) => (
+        <div key={i} className="p-2.5 rounded-lg bg-slate-900 border border-slate-700">
+          <button
+            onClick={() => setOpenIdx(openIdx === i ? null : i)}
+            className="w-full text-left text-xs font-bold text-cyan-300"
+          >
+            {item.q}
+          </button>
+          {openIdx === i && <p className="text-xs text-slate-300 mt-1.5">{item.a}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setOpenIdx')) {
+            return { pass: false, message: 'Call setOpenIdx when a question header is clicked.' };
+          }
+          return { pass: true, message: 'Accordion expand/collapse interaction verified!' };
+        },
+      },
+      {
+        id: 18,
+        title: 'Interactive Star Rating Widget',
+        subtitle: 'Build a 1–5 rating selector with dynamic highlights',
+        xp: 190,
+        badgeTitle: 'Widget Maker',
+        concept: {
+          heading: 'Mapping Numeric Ranges',
+          body: '[1, 2, 3, 4, 5].map(star => ...) makes interactive rating bars concise and declarative.',
+        },
+        tasks: [
+          'Call setRating(star) when any star button is clicked.',
+          'Highlight stars where star <= rating.',
+        ],
+        hint: 'onClick={() => setRating(star)} on each star button.',
+        starterCode: `function StarRating() {
+  const [rating, setRating] = useState(3);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-2">
+      <div className="flex justify-center gap-1.5">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <button
+            key={star}
+            onClick={() => {}}
+            className={star <= rating ? "text-amber-400 text-xl" : "text-slate-600 text-xl"}
+          >
+            ★
+          </button>
+        ))}
+      </div>
+      <div className="text-xs text-slate-300">Course Rating: {rating} / 5</div>
+    </div>
+  );
+}`,
+        solutionCode: `function StarRating() {
+  const [rating, setRating] = useState(3);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-2">
+      <div className="flex justify-center gap-1.5">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <button
+            key={star}
+            onClick={() => setRating(star)}
+            className={star <= rating ? "text-amber-400 text-xl" : "text-slate-600 text-xl"}
+          >
+            ★
+          </button>
+        ))}
+      </div>
+      <div className="text-xs text-slate-300">Course Rating: {rating} / 5</div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setRating(star)')) {
+            return { pass: false, message: 'Call setRating(star) inside the star button onClick.' };
+          }
+          return { pass: true, message: '5-star interactive widget working smoothly!' };
+        },
+      },
+      {
+        id: 19,
+        title: 'Performance Memoization with useMemo',
+        subtitle: 'Cache expensive computations between unrelated re-renders',
+        xp: 200,
+        badgeTitle: 'Performance Tuner',
+        concept: {
+          heading: 'useMemo(() => compute(a), [a])',
+          body: 'useMemo recomputes its cached value only when its dependency array changes.',
+        },
+        tasks: [
+          'Wrap the factorial calculation inside useMemo(..., [num]).',
+        ],
+        hint: 'const result = useMemo(() => { let f = 1; for (let i = 2; i <= num; i++) f *= i; return f; }, [num]);',
+        starterCode: `function FactorialMemo() {
+  const [num, setNum] = useState(5);
+  const [theme, setTheme] = useState("dark");
+
+  const result = (() => {
+    let f = 1;
+    for (let i = 2; i <= num; i++) f *= i;
+    return f;
+  })();
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-sm font-bold text-cyan-300">{num}! = {result}</div>
+      <div className="flex justify-center gap-2">
+        <button onClick={() => setNum(num + 1)} className="px-3 py-1 rounded bg-purple-600 text-white text-xs">
+          Increment N
+        </button>
+        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="px-3 py-1 rounded bg-slate-700 text-white text-xs">
+          Theme: {theme}
+        </button>
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function FactorialMemo() {
+  const [num, setNum] = useState(5);
+  const [theme, setTheme] = useState("dark");
+
+  const result = useMemo(() => {
+    let f = 1;
+    for (let i = 2; i <= num; i++) f *= i;
+    return f;
+  }, [num]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-sm font-bold text-cyan-300">{num}! = {result}</div>
+      <div className="flex justify-center gap-2">
+        <button onClick={() => setNum(num + 1)} className="px-3 py-1 rounded bg-purple-600 text-white text-xs">
+          Increment N
+        </button>
+        <button onClick={() => setTheme(theme === "dark" ? "light" : "dark")} className="px-3 py-1 rounded bg-slate-700 text-white text-xs">
+          Theme: {theme}
+        </button>
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('useMemo')) {
+            return { pass: false, message: 'Wrap the factorial computation in useMemo(..., [num]).' };
+          }
+          return { pass: true, message: 'Memoization applied! Unrelated theme toggles skip recalculation.' };
+        },
+      },
+      {
+        id: 20,
+        title: 'DOM Access with useRef',
+        subtitle: 'Imperatively focus an input node without triggering re-renders',
+        xp: 200,
+        badgeTitle: 'Ref Navigator',
+        concept: {
+          heading: 'useRef(null)',
+          body: 'Attach ref={inputRef} to a JSX element, then access the DOM node via inputRef.current.focus().',
+        },
+        tasks: [
+          'Create const inputRef = useRef(null) and attach ref={inputRef} to the input.',
+          'Call inputRef.current?.focus() when clicking "Focus Search".',
+        ],
+        hint: 'const inputRef = useRef(null); and onClick={() => inputRef.current?.focus()}',
+        starterCode: `function CommandFocus() {
+  // Create inputRef with useRef(null)
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        placeholder="Press button to focus me..."
+        className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <button
+        onClick={() => {}}
+        className="px-4 py-1.5 rounded bg-cyan-600 text-white text-xs font-bold"
+      >
+        Focus Search
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function CommandFocus() {
+  const inputRef = useRef(null);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-3">
+      <input
+        ref={inputRef}
+        placeholder="Press button to focus me..."
+        className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <button
+        onClick={() => inputRef.current?.focus()}
+        className="px-4 py-1.5 rounded bg-cyan-600 text-white text-xs font-bold"
+      >
+        Focus Search
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('useRef') || !code.includes('.focus()')) {
+            return { pass: false, message: 'Create a ref with useRef and call .focus() on button click.' };
+          }
+          return { pass: true, message: 'Imperative DOM focus with useRef mastered!' };
+        },
+      },
+      {
+        id: 21,
+        title: 'Custom Hook: useToggle',
+        subtitle: 'Extract reusable stateful logic into a custom React hook',
+        xp: 210,
+        badgeTitle: 'Hook Inventor',
+        concept: {
+          heading: 'Custom Hooks Start with "use"',
+          body: 'Custom hooks compose built-in hooks like useState and return clean values/handlers for any component.',
+        },
+        tasks: [
+          'Complete useToggle(initial = false) returning [value, toggle].',
+          'Use useToggle inside SecretKeyViewer.',
+        ],
+        hint: 'function useToggle(initial = false) { const [val, setVal] = useState(initial); return [val, () => setVal(v => !v)]; }',
+        starterCode: `function useToggle(initial = false) {
+  const [val, setVal] = useState(initial);
+  const toggle = () => setVal((v) => !v);
+  return [val, toggle];
+}
+
+function SecretKeyViewer() {
+  const [visible, toggleVisible] = useToggle(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="font-mono text-xs text-amber-300">
+        API Key: {visible ? "HBM-LIVE-9921-KEY" : "••••••••••••••••"}
+      </div>
+      <button onClick={() => {}} className="px-3 py-1.5 rounded bg-purple-600 text-white text-xs font-bold">
+        {visible ? "Hide Key" : "Reveal Key"}
+      </button>
+    </div>
+  );
+}`,
+        solutionCode: `function useToggle(initial = false) {
+  const [val, setVal] = useState(initial);
+  const toggle = () => setVal((v) => !v);
+  return [val, toggle];
+}
+
+function SecretKeyViewer() {
+  const [visible, toggleVisible] = useToggle(false);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="font-mono text-xs text-amber-300">
+        API Key: {visible ? "HBM-LIVE-9921-KEY" : "••••••••••••••••"}
+      </div>
+      <button onClick={toggleVisible} className="px-3 py-1.5 rounded bg-purple-600 text-white text-xs font-bold">
+        {visible ? "Hide Key" : "Reveal Key"}
+      </button>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('onClick={toggleVisible}')) {
+            return { pass: false, message: 'Pass toggleVisible to the button onClick handler.' };
+          }
+          return { pass: true, message: 'Custom hook useToggle created and wired!' };
+        },
+      },
+      {
+        id: 22,
+        title: 'Custom Hook: useCounter',
+        subtitle: 'Encapsulate increment, decrement, and reset actions',
+        xp: 210,
+        badgeTitle: 'Hook Architect',
+        concept: {
+          heading: 'Returning Object APIs from Hooks',
+          body: 'Custom hooks can return { count, inc, dec, reset } for expressive component code.',
+        },
+        tasks: [
+          'Implement reset: () => setCount(initial) in useCounter.',
+          'Wire the Reset button in ScoreBoard.',
+        ],
+        hint: 'Add const reset = () => setCount(initial); and return { count, inc, reset };',
+        starterCode: `function useCounter(initial = 10) {
+  const [count, setCount] = useState(initial);
+  const inc = () => setCount((c) => c + 5);
+  const reset = () => {};
+  return { count, inc, reset };
+}
+
+function ScoreBoard() {
+  const { count, inc, reset } = useCounter(10);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-xl font-extrabold text-emerald-300">Score: {count}</div>
+      <div className="flex justify-center gap-2">
+        <button onClick={inc} className="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold">+5 Pts</button>
+        <button onClick={reset} className="px-3 py-1 rounded bg-slate-700 text-white text-xs font-bold">Reset</button>
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function useCounter(initial = 10) {
+  const [count, setCount] = useState(initial);
+  const inc = () => setCount((c) => c + 5);
+  const reset = () => setCount(initial);
+  return { count, inc, reset };
+}
+
+function ScoreBoard() {
+  const { count, inc, reset } = useCounter(10);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 text-center space-y-3">
+      <div className="text-xl font-extrabold text-emerald-300">Score: {count}</div>
+      <div className="flex justify-center gap-2">
+        <button onClick={inc} className="px-3 py-1 rounded bg-emerald-600 text-white text-xs font-bold">+5 Pts</button>
+        <button onClick={reset} className="px-3 py-1 rounded bg-slate-700 text-white text-xs font-bold">Reset</button>
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setCount(initial)')) {
+            return { pass: false, message: 'Call setCount(initial) inside reset.' };
+          }
+          return { pass: true, message: 'Reusable useCounter hook completed!' };
+        },
+      },
+      {
+        id: 23,
+        title: 'Multi-Option Theme Switcher',
+        subtitle: 'Map configuration dictionaries to dynamic UI palettes',
+        xp: 220,
+        badgeTitle: 'Theme Designer',
+        concept: {
+          heading: 'Lookup Objects Over Switch Chains',
+          body: 'Storing styles in a lookup map themes[active] keeps JSX declarative and extensible.',
+        },
+        tasks: [
+          'Add an "emerald" theme option to the themes map.',
+          'Render buttons for all Object.keys(themes).',
+        ],
+        hint: 'Add emerald: "border-emerald-400 text-emerald-300" inside themes.',
+        starterCode: `function ThemePaletteCard() {
+  const [active, setActive] = useState("purple");
+  const themes = {
+    purple: "border-purple-400 text-purple-300",
+    cyan: "border-cyan-400 text-cyan-300",
+  };
+
+  return (
+    <div className={\`p-5 rounded-xl bg-slate-800 border-2 space-y-3 text-center \${themes[active]}\`}>
+      <div className="text-sm font-bold uppercase">Active Theme: {active}</div>
+      <div className="flex justify-center gap-2">
+        {Object.keys(themes).map((key) => (
+          <button key={key} onClick={() => setActive(key)} className="px-3 py-1 rounded bg-slate-900 text-xs text-white capitalize">
+            {key}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function ThemePaletteCard() {
+  const [active, setActive] = useState("purple");
+  const themes = {
+    purple: "border-purple-400 text-purple-300",
+    cyan: "border-cyan-400 text-cyan-300",
+    emerald: "border-emerald-400 text-emerald-300",
+  };
+
+  return (
+    <div className={\`p-5 rounded-xl bg-slate-800 border-2 space-y-3 text-center \${themes[active]}\`}>
+      <div className="text-sm font-bold uppercase">Active Theme: {active}</div>
+      <div className="flex justify-center gap-2">
+        {Object.keys(themes).map((key) => (
+          <button key={key} onClick={() => setActive(key)} className="px-3 py-1 rounded bg-slate-900 text-xs text-white capitalize">
+            {key}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('emerald')) {
+            return { pass: false, message: 'Add an "emerald" entry to the themes lookup object.' };
+          }
+          return { pass: true, message: 'Lookup-driven theme architecture verified!' };
+        },
+      },
+      {
+        id: 24,
+        title: 'Debounced Search Input',
+        subtitle: 'Delay rapid state updates with useEffect + setTimeout',
+        xp: 230,
+        badgeTitle: 'Async Optimizer',
+        concept: {
+          heading: 'Debouncing in React',
+          body: 'Schedule setDebounced(input) inside setTimeout(..., 300) and clearTimeout on every keystroke.',
+        },
+        tasks: [
+          'Use setTimeout and clearTimeout inside useEffect to update debounced.',
+        ],
+        hint: 'const t = setTimeout(() => setDebounced(input), 300); return () => clearTimeout(t);',
+        starterCode: `function DebouncedSearch() {
+  const [input, setInput] = useState("");
+  const [debounced, setDebounced] = useState("");
+
+  useEffect(() => {
+    // Schedule setDebounced(input) after 300ms with cleanup
+  }, [input]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-2.5">
+      <input
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        placeholder="Type fast to test debounce..."
+        className="w-full px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <div className="text-xs text-slate-400">
+        Debounced Query: <span className="text-cyan-300 font-mono">{debounced || "(waiting)"}</span>
+      </div>
+    </div>
+  );
+}`,
+        solutionCode: `function DebouncedSearch() {
+  const [input, setInput] = useState("");
+  const [debounced, setDebounced] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(input), 300);
+    return () => clearTimeout(t);
+  }, [input]);
+
+  return (
+    <div className="p-5 rounded-xl bg-slate-800 border border-slate-700 space-y-2.5">
+      <input
+        value={input}
+        onChange={(e) => setInput(e.target.value)}
+        placeholder="Type fast to test debounce..."
+        className="w-full px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+      />
+      <div className="text-xs text-slate-400">
+        Debounced Query: <span className="text-cyan-300 font-mono">{debounced || "(waiting)"}</span>
+      </div>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('setTimeout') || !code.includes('clearTimeout')) {
+            return { pass: false, message: 'Use setTimeout and return () => clearTimeout(...) inside useEffect.' };
+          }
+          return { pass: true, message: 'Debounced search optimization mastered!' };
+        },
+      },
+      {
+        id: 25,
+        title: 'Capstone: Hornbill Student Portal',
+        subtitle: 'Combine state, lists, forms & conditional UI to graduate!',
+        xp: 350,
+        badgeTitle: 'React Web Graduate',
+        concept: {
+          heading: 'Final Capstone Challenge',
+          body: 'Bring together controlled inputs, immutable array updates, and dynamic counts to complete the Hornbill Myanmar React curriculum!',
+        },
+        tasks: [
+          'Implement handleAdd to append a new student name to students.',
+          'Display the live total student count {students.length}.',
+        ],
+        hint: 'if (!name.trim()) return; setStudents([...students, name.trim()]); setName("");',
+        starterCode: `function HornbillStudentPortal() {
+  const [students, setStudents] = useState(["Su Su", "Kyaw Kyaw"]);
+  const [name, setName] = useState("");
+
+  const handleAdd = (e) => {
+    e.preventDefault();
+    // Append name to students and clear input
+  };
+
+  return (
+    <div className="p-5 rounded-2xl bg-slate-800 border border-amber-500/40 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-extrabold text-amber-300">Hornbill Student Roster</h3>
+        <span className="text-xs font-mono text-emerald-300">Total: {students.length}</span>
+      </div>
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Add scholar name..."
+          className="flex-1 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+        />
+        <button type="submit" className="px-3 py-1.5 rounded bg-amber-500 text-slate-950 text-xs font-extrabold">
+          Enroll
+        </button>
+      </form>
+      <ul className="space-y-1 text-xs text-slate-200">
+        {students.map((s, idx) => <li key={idx}>🎓 {s}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        solutionCode: `function HornbillStudentPortal() {
+  const [students, setStudents] = useState(["Su Su", "Kyaw Kyaw"]);
+  const [name, setName] = useState("");
+
+  const handleAdd = (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    setStudents([...students, name.trim()]);
+    setName("");
+  };
+
+  return (
+    <div className="p-5 rounded-2xl bg-slate-800 border border-amber-500/40 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-extrabold text-amber-300">Hornbill Student Roster</h3>
+        <span className="text-xs font-mono text-emerald-300">Total: {students.length}</span>
+      </div>
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Add scholar name..."
+          className="flex-1 px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs text-white"
+        />
+        <button type="submit" className="px-3 py-1.5 rounded bg-amber-500 text-slate-950 text-xs font-extrabold">
+          Enroll
+        </button>
+      </form>
+      <ul className="space-y-1 text-xs text-slate-200">
+        {students.map((s, idx) => <li key={idx}>🎓 {s}</li>)}
+      </ul>
+    </div>
+  );
+}`,
+        validate({ code }) {
+          if (!code.includes('...students')) {
+            return { pass: false, message: 'Use setStudents([...students, name.trim()]) inside handleAdd.' };
+          }
+          return { pass: true, message: 'Congratulations! You completed all 25 React Web Labs!' };
         },
       },
     ];
 
-    const GENERATED_WEB_LABS = [
-      { title: 'Conditional Rendering with Ternary', subtitle: 'Toggle between Online and Offline status badges', badge: 'Logic Weaver', xp: 150, topic: 'Conditional UI', webTag: 'isLoggedIn ? "Online" : "Offline"', nativeTag: null, body: 'Use ternary expressions condition ? A : B or short-circuit && to dynamically show or hide JSX elements based on state.' },
-      { title: 'Rendering Lists with .map()', subtitle: 'Transform an array of Myanmar tech hubs into UI cards', badge: 'List Mapper', xp: 150, topic: 'Array Mapping', webTag: 'items.map(item => <li key={item.id}>...</li>)', nativeTag: null, body: 'Use JavaScript .map() to convert data arrays into JSX elements. Always provide a unique key prop on the outermost element.' },
-      { title: 'Controlled Input Forms', subtitle: 'Sync a live search box with React state', badge: 'Form Crafter', xp: 160, topic: 'Controlled Inputs', webTag: '<input value={query} onChange={e => setQuery(e.target.value)} />', nativeTag: null, body: 'A controlled input binds its value directly to React state and updates state on every keystroke via onChange.' },
-      { title: 'Filtering Data Dynamically', subtitle: 'Filter a live course catalog by keyword', badge: 'Filter Ninja', xp: 170, topic: 'Derived State', webTag: 'courses.filter(c => c.toLowerCase().includes(q))', nativeTag: null, body: 'Compute filtered arrays directly during render from your existing state without duplicating state variables.' },
-      { title: 'Side Effects with useEffect', subtitle: 'Trigger automatic status updates when count changes', badge: 'Effect Watcher', xp: 180, topic: 'useEffect Hook', webTag: 'useEffect(() => { ... }, [dependency])', nativeTag: null, body: 'useEffect lets you synchronize your component with timers, subscriptions, or derived side effects whenever dependencies change.' },
-      { title: 'Live Timer & Cleanup', subtitle: 'Build a start/pause Pomodoro study timer', badge: 'Timekeeper', xp: 190, topic: 'Interval Cleanup', webTag: 'return () => clearInterval(timerId)', nativeTag: null, body: 'Always return a cleanup function inside useEffect to clear intervals and prevent memory leaks when components unmount.' },
-      { title: 'Lifting State Up', subtitle: 'Share state cleanly between sibling components', badge: 'State Architect', xp: 190, topic: 'Shared State', webTag: 'Parent holds state & passes setters via props', nativeTag: null, body: 'When two sibling components need to stay in sync, move their shared state up to their closest common parent.' },
-      { title: 'Children Prop & Card Wrappers', subtitle: 'Create a reusable GlassCard container using {children}', badge: 'Slot Designer', xp: 160, topic: 'Composition', webTag: 'function Card({ children }) { return <div>{children}</div> }', nativeTag: null, body: 'The special children prop lets wrapper components render arbitrary nested JSX passed between opening and closing tags.' },
-      { title: 'Object State Updates', subtitle: 'Update nested profile fields immutably with spread syntax', badge: 'Immutability Pro', xp: 180, topic: 'Immutable State', webTag: 'setProfile({ ...profile, role: "Lead" })', nativeTag: null, body: 'Never mutate state objects directly. Spread existing properties (...prev) and override only the updated key.' },
-      { title: 'Array State: Todo Manager', subtitle: 'Add and remove items immutably using spread and filter', badge: 'Task Master', xp: 200, topic: 'Array State', webTag: 'setTodos([...todos, newItem])', nativeTag: null, body: 'Use [...items, next] to append items and items.filter(...) to remove items without mutating the original array.' },
-      { title: 'Derived Totals & Cart Counter', subtitle: 'Calculate live subtotal and item counts from cart state', badge: 'Commerce Coder', xp: 200, topic: 'Derived Calculations', webTag: 'items.reduce((sum, x) => sum + x.price, 0)', nativeTag: null, body: 'Derive totals, averages, and badges on the fly with .reduce() so your UI never goes out of sync.' },
-      { title: 'Multi-Tab Navigation State', subtitle: 'Build an interactive 3-tab Dashboard switcher', badge: 'Tab Navigator', xp: 180, topic: 'UI Tabs', webTag: 'activeTab === "overview" && <Overview />', nativeTag: null, body: 'Track activeTab in useState and conditionally render the matching panel while highlighting the active button.' },
-      { title: 'Modal Dialog & Overlay Toggle', subtitle: 'Open and close an accessible confirmation dialog', badge: 'Overlay Artisan', xp: 180, topic: 'Modals', webTag: '{isOpen && <div className="modal">...</div>}', nativeTag: null, body: 'Combine boolean state with conditional rendering to mount modal dialogs cleanly on user interaction.' },
-      { title: 'Accordion FAQ Expander', subtitle: 'Track openItemId so one FAQ expands at a time', badge: 'Accordion Pro', xp: 190, topic: 'Single Selection', webTag: 'setOpenId(openId === id ? null : id)', nativeTag: null, body: 'Storing the active item ID (or null) in state makes single-open accordions effortless and bug-free.' },
-      { title: 'Star Rating Interactive Widget', subtitle: 'Build a 1-to-5 star feedback selector with hover & click', badge: 'UX Polisher', xp: 190, topic: 'Interactive Controls', webTag: '[1,2,3,4,5].map(star => ...)', nativeTag: null, body: 'Map over a fixed numeric array [1, 2, 3, 4, 5] and compare each index against rating state to highlight active stars.' },
-      { title: 'useMemo Performance Optimization', subtitle: 'Memoize expensive prime/factor computations', badge: 'Memo Optimizer', xp: 210, topic: 'useMemo', webTag: 'const result = useMemo(() => compute(n), [n])', nativeTag: null, body: 'useMemo caches expensive calculation results between renders until one of its listed dependencies changes.' },
-      { title: 'useRef DOM Focus Controller', subtitle: 'Focus an input field programmatically on button click', badge: 'Ref Specialist', xp: 200, topic: 'useRef', webTag: 'const inputRef = useRef(null); inputRef.current.focus()', nativeTag: null, body: 'useRef holds mutable references to DOM elements or values across renders without triggering a re-render.' },
-      { title: 'Custom Hook: useToggle', subtitle: 'Extract reusable boolean toggle logic into a custom hook', badge: 'Hook Crafter', xp: 220, topic: 'Custom Hooks', webTag: 'function useToggle(init = false) { ... }', nativeTag: null, body: 'Custom hooks start with "use" and let you share stateful logic cleanly across multiple components.' },
-      { title: 'Custom Hook: useCounter', subtitle: 'Build a reusable step counter hook with min/max bounds', badge: 'Hook Architect', xp: 220, topic: 'Bounded State', webTag: 'const { count, inc, dec, reset } = useCounter(0)', nativeTag: null, body: 'Encapsulate increment, decrement, and reset helpers inside a custom hook returning an ergonomic API object.' },
-      { title: 'Theme & Accent Color Switcher', subtitle: 'Dynamically switch component palettes across cards', badge: 'Theme Stylist', xp: 200, topic: 'Dynamic Styling', webTag: 'const accent = themes[selectedTheme]', nativeTag: null, body: 'Map theme keys to style token objects so components can switch visual palettes instantaneously.' },
-      { title: 'Debounced Search Preview', subtitle: 'Delay live query execution with useEffect + setTimeout', badge: 'Async Strategist', xp: 230, topic: 'Debouncing', webTag: 'const id = setTimeout(() => setDebounced(q), 300)', nativeTag: null, body: 'Debouncing prevents excessive work during rapid typing by waiting until input pauses before updating derived state.' },
-      { title: 'Web Capstone: Hornbill Student Portal', subtitle: 'Combine search, filter, and enrollment state in one app', badge: 'Web Graduate', xp: 300, topic: 'Web Capstone', webTag: 'Full React Web Interactive Dashboard', nativeTag: null, body: 'Bring together state, derived filtering, and interactive enrollment toggles in a complete React Web application.' },
-    ];
-
-    const GENERATED_NATIVE_LABS = [
-      { id: 26, title: 'Welcome to React Native: <View> & <Text>', subtitle: 'Translate Web HTML tags into native mobile building blocks', badge: 'Native Pioneer', xp: 220, topic: 'Core Primitives', webTag: '<div> / <p>, <h1>, <span>', nativeTag: '<View> / <Text>', body: 'iOS and Android do not have a browser DOM. Use <View> for layout containers and wrap every string inside <Text>.' },
-      { id: 27, title: 'StyleSheet & Mobile Flexbox', subtitle: 'Style a Mobile Now-Playing Card with StyleSheet.create', badge: 'Flexbox Stylist', xp: 220, topic: 'Flexbox Column vs Row', webTag: 'display: flex (defaults to row)', nativeTag: 'flexDirection: "column" by default', body: 'React Native <View> defaults to flexDirection: "column". Use flexDirection: "row" and StyleSheet.create() for crisp mobile UI.' },
-      { id: 28, title: 'TouchableOpacity & TextInput', subtitle: 'Build an Interactive Quick-Note Mobile App on iPhone', badge: 'Touch Pro', xp: 240, topic: 'Mobile Events', webTag: '<input onChange> & <button onClick>', nativeTag: '<TextInput onChangeText> & <TouchableOpacity onPress>', body: 'React Native uses onChangeText (passing the string directly) on <TextInput> and onPress on <TouchableOpacity>.' },
-      { id: 29, title: 'Pressable Tactile Feedback', subtitle: 'Create a modern mobile action pill with <Pressable>', badge: 'Gesture Maker', xp: 230, topic: 'Pressable API', webTag: '<button className="...">', nativeTag: '<Pressable onPress={...}>', body: '<Pressable> is React Native’s modern, extensible touch wrapper for building responsive mobile buttons and cards.' },
-      { id: 30, title: 'ScrollView Vertical Feed', subtitle: 'Render a scrollable mobile news feed inside iOS Simulator', badge: 'Scroll Master', xp: 230, topic: 'ScrollView', webTag: 'overflow-y: auto on <div>', nativeTag: '<ScrollView contentContainerStyle={...}>', body: 'Unlike web pages, mobile <View> containers do not scroll automatically. Wrap long content inside <ScrollView>.' },
-      { id: 31, title: 'FlatList High-Performance Lists', subtitle: 'Render structured data efficiently with <FlatList>', badge: 'FlatList Pro', xp: 250, topic: 'Virtualized Lists', webTag: 'array.map(...)', nativeTag: '<FlatList data={...} renderItem={...} />', body: '<FlatList> renders large mobile datasets efficiently using data, renderItem={({ item }) => ...}, and keyExtractor.' },
-      { id: 32, title: 'Native <Image> & Avatar Badges', subtitle: 'Display remote profile avatars with resizeMode & borderRadius', badge: 'Media Crafter', xp: 230, topic: 'Native Images', webTag: '<img src="..." />', nativeTag: '<Image source={{ uri: "..." }} />', body: 'React Native <Image> requires explicit width and height dimensions and accepts { uri: "https://..." } objects.' },
-      { id: 33, title: 'Mobile Header & Safe Spacing', subtitle: 'Design a clean iOS navigation bar with status spacing', badge: 'Layout Architect', xp: 230, topic: 'Mobile Headers', webTag: '<header className="navbar">', nativeTag: '<View style={styles.header}>', body: 'Structure mobile screens with a fixed top header bar, flexible middle content (flex: 1), and bottom action area.' },
-      { id: 34, title: 'Card Elevation & Mobile Shadows', subtitle: 'Craft layered fintech wallet cards with border & shadow props', badge: 'Card Stylist', xp: 240, topic: 'Elevation & Depth', webTag: 'box-shadow: 0 10px 25px ...', nativeTag: 'shadowColor, shadowOpacity, elevation', body: 'Combine borderWidth, borderColor, borderRadius, and elevation/shadow props to give mobile cards tactile depth.' },
-      { id: 35, title: 'Mobile Switch & Toggle Controls', subtitle: 'Build a Wi-Fi & Notifications settings screen', badge: 'Settings Builder', xp: 240, topic: 'Mobile Toggles', webTag: '<input type="checkbox" />', nativeTag: 'Custom <TouchableOpacity> Switch Pill', body: 'Mobile settings screens rely on crisp row layouts (justifyContent: "space-between") paired with interactive toggle pills.' },
-      { id: 36, title: 'Bottom Tab Bar Navigation', subtitle: 'Switch between Home, Explore, and Profile mobile screens', badge: 'Tab Navigator', xp: 260, topic: 'Tab Navigation', webTag: 'Top Navbar Links', nativeTag: 'Bottom Tab Bar <View style={{ flexDirection: "row" }}>', body: 'Mobile apps place primary navigation at the bottom thumb zone using a horizontal row of touchable tab items.' },
-      { id: 37, title: 'Stack Screen Push & Back Navigation', subtitle: 'Navigate from a Course List into a Course Detail screen', badge: 'Stack Router', xp: 260, topic: 'Stack Navigation', webTag: 'Browser History / Links', nativeTag: 'selectedCourse ? <DetailScreen /> : <ListScreen />', body: 'Simulate native stack navigation by storing selectedItem in state and rendering a Back button on the detail screen.' },
-      { id: 38, title: 'Mobile Search Bar with Clear Button', subtitle: 'Filter Yangon & Mandalay cafes live inside FlatList', badge: 'Search Engineer', xp: 250, topic: 'Mobile Search', webTag: '<input type="search" />', nativeTag: '<TextInput> + Clear <TouchableOpacity>', body: 'Pair <TextInput> with a conditional "✕" <TouchableOpacity> inside a horizontal <View> for native-feeling search.' },
-      { id: 39, title: 'Counter Stepper for Food Delivery', subtitle: 'Build a Mohinga bowl quantity selector (- 1 +)', badge: 'Cart Specialist', xp: 250, topic: 'Quantity Steppers', webTag: 'Inline stepper buttons', nativeTag: 'Horizontal <View> + <TouchableOpacity> buttons', body: 'Prevent negative quantities with Math.max(1, qty - 1) and calculate live MMK totals dynamically.' },
-      { id: 40, title: 'Pull-to-Refresh Simulation Button', subtitle: 'Reload live weather telemetry with loading state feedback', badge: 'Telemetry Pro', xp: 250, topic: 'Loading States', webTag: 'Spinner overlay', nativeTag: 'isRefreshing state + status banner', body: 'Provide immediate visual feedback during data refreshes using boolean loading state and disabled touch targets.' },
-      { id: 41, title: 'Secure Login Screen with Validation', subtitle: 'Build an email & password mobile sign-in screen', badge: 'Auth Guardian', xp: 270, topic: 'Mobile Auth Forms', webTag: '<form onSubmit={...}>', nativeTag: '<TextInput secureTextEntry /> + <TouchableOpacity>', body: 'Use secureTextEntry on password <TextInput> fields and validate non-empty credentials before granting access.' },
-      { id: 42, title: 'Segmented Control Filter Pills', subtitle: 'Filter tasks by All, Active, and Done on mobile', badge: 'Filter Architect', xp: 250, topic: 'Segmented Controls', webTag: 'Button group', nativeTag: 'Horizontal <View> of filter pills', body: 'Segmented controls let mobile users switch list filters with a single thumb tap.' },
-      { id: 43, title: 'Mobile Modal Bottom Sheet', subtitle: 'Slide up an action sheet confirmation inside the phone', badge: 'Sheet Designer', xp: 270, topic: 'Bottom Sheets', webTag: 'Centered dialog', nativeTag: 'Bottom-aligned overlay <View>', body: 'Mobile bottom sheets anchor actions near the bottom edge of the screen for ergonomic one-handed reach.' },
-      { id: 44, title: 'Star Rating & Review Composer', subtitle: 'Rate a Hornbill Myanmar workshop and submit a review', badge: 'Review Builder', xp: 260, topic: 'Interactive Forms', webTag: 'Web review widget', nativeTag: 'Star <TouchableOpacity> row + <TextInput>', body: 'Combine numeric rating state with <TextInput> so learners can leave structured feedback on mobile.' },
-      { id: 45, title: 'Expense Tracker with Category Badges', subtitle: 'Log daily expenses and compute remaining budget', badge: 'Fintech Coder', xp: 280, topic: 'Mobile Finance', webTag: 'Budget table', nativeTag: 'Summary Card + <FlatList> transactions', body: 'Display high-contrast balance cards at the top of the screen above a scrollable transaction history.' },
-      { id: 46, title: 'Pomodoro Focus Timer Mobile App', subtitle: 'Build a tactile mobile focus session controller', badge: 'Focus Master', xp: 280, topic: 'Timers on Mobile', webTag: 'Web timer', nativeTag: 'Large monospace <Text> + Start/Reset <TouchableOpacity>', body: 'Use large bold <Text> typography and high-contrast touch buttons for glanceable mobile utility apps.' },
-      { id: 47, title: 'Flashcard Quiz Deck for React Native', subtitle: 'Tap cards to flip between Question and Answer', badge: 'Memory Builder', xp: 280, topic: 'Interactive Cards', webTag: 'Flip card', nativeTag: '<TouchableOpacity onPress={() => setFlipped(!flipped)}>', body: 'Wrap the entire flashcard inside <TouchableOpacity> so tapping anywhere flips between prompt and answer.' },
-      { id: 48, title: 'Multi-Step Onboarding Carousel', subtitle: 'Step through 3 welcome slides with Next & Get Started', badge: 'Onboarding Pro', xp: 290, topic: 'Step Wizards', webTag: 'Carousel', nativeTag: 'stepIndex state + pagination dots <View>', body: 'Track stepIndex in state and render progress indicator dots alongside Back and Next touch controls.' },
-      { id: 49, title: 'Dark & Light Theme Command Center', subtitle: 'Switch mobile palettes dynamically with conditional styles', badge: 'Theme Master', xp: 300, topic: 'Dynamic Mobile Themes', webTag: 'CSS dark mode', nativeTag: 'Dynamic style objects driven by isDark state', body: 'Compute palette tokens from isDark state and pass them cleanly into <View> and <Text> style props.' },
-      { id: 50, title: 'Final Boss: Hornbill Myanmar Mobile Campus App', subtitle: 'Build the complete multi-feature mobile app to earn your Certificate!', badge: 'Cross-Platform Master', xp: 500, topic: 'Final Capstone', webTag: 'Full React Architecture', nativeTag: 'Complete React Native Mobile App', body: 'Congratulations on reaching Lab 50! Complete this final Hornbill Myanmar mobile app challenge to unlock your official downloadable certificate.' },
-    ];
-
-    function buildInteractiveLab(spec, isNative) {
-      const targetWord = isNative ? 'Hornbill' : 'React';
-      const compName = isNative ? `NativeLab${spec.id}Screen` : `WebLab${spec.id}App`;
-
-      if (!isNative) {
-        return {
-          id: spec.id,
-          track: 'React Web',
-          badgeTitle: spec.badge,
-          xp: spec.xp,
-          duration: '3 min',
-          title: spec.title,
-          subtitle: spec.subtitle,
-          concept: {
-            heading: spec.topic,
-            body: spec.body,
-            comparison: null,
-          },
-          tasks: [
-            `Update the lab status text from "Pending" to "Completed" (or click the Toggle Status button).`,
-            `Add at least one new item using the interactive input or button in the preview.`,
-            `Click "Run & Check Solution" to earn +${spec.xp} XP!`,
-          ],
-          hint: `Click the Toggle Status button or change status to "Completed", and add an item in the live preview!`,
-          starterCode: `function ${compName}() {
-  const [status, setStatus] = useState("Pending");
-  const [items, setItems] = useState(["${spec.topic} Core"]);
-  const [draft, setDraft] = useState("");
-
-  const addItem = () => {
-    if (!draft.trim()) return;
-    setItems([...items, draft.trim()]);
-    setDraft("");
-  };
-
+    // =========================================================================
+    // 5. INTERACTIVE REACT CHEATSHEET MODAL
+    // =========================================================================
+    const CHEATSHEET_ITEMS = [
+      {
+        category: 'Core Syntax',
+        title: '1. Component & JSX Expressions',
+        desc: 'Components are JavaScript functions returning JSX. Use curly braces { } to embed JS expressions.',
+        code: `function Welcome({ name }) {
+  const year = 2026;
   return (
-    <div className="p-5 max-w-md mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl shadow-xl space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="text-[11px] font-mono uppercase tracking-wider text-purple-400">
-            Lab #${spec.id} • ${spec.topic}
-          </span>
-          <h2 className="text-base font-bold text-white mt-0.5">${spec.title}</h2>
-        </div>
-        <span className={\`px-2.5 py-1 rounded-full text-xs font-bold \${
-          status === "Completed"
-            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-            : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-        }\`}>
-          {status}
-        </span>
-      </div>
-
-      {/* 1. Toggle status to "Completed" */}
-      <button
-        onClick={() => setStatus(status === "Pending" ? "Completed" : "Pending")}
-        className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer"
-      >
-        Toggle Lab Status ({status})
-      </button>
-
-      {/* 2. Add a live item */}
-      <div className="flex gap-2">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Add practice note..."
-          className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white outline-none"
-        />
-        <button
-          onClick={addItem}
-          className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer"
-        >
-          + Add
-        </button>
-      </div>
-
-      <ul className="space-y-1.5">
-        {items.map((item, idx) => (
-          <li key={idx} className="px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-200 flex justify-between">
-            <span>✓ {item}</span>
-            <span className="text-slate-500 font-mono">#{idx + 1}</span>
-          </li>
-        ))}
-      </ul>
+    <div className="card">
+      <h1>Mingalabar, {name}!</h1>
+      <p>Cohort {year}</p>
     </div>
   );
-}
-
-export default ${compName};`,
-          solutionCode: `function ${compName}() {
-  const [status, setStatus] = useState("Completed");
-  const [items, setItems] = useState(["${spec.topic} Core", "Mastered ${targetWord} Lab ${spec.id}"]);
-  const [draft, setDraft] = useState("");
-
-  const addItem = () => {
-    if (!draft.trim()) return;
-    setItems([...items, draft.trim()]);
-    setDraft("");
-  };
-
+}`,
+      },
+      {
+        category: 'Core Syntax',
+        title: '2. Props & Children Composition',
+        desc: 'Destructure props in function parameters and use {children} for reusable wrapper cards.',
+        code: `function Card({ title, children }) {
   return (
-    <div className="p-5 max-w-md mx-auto bg-slate-800/90 border border-slate-700 rounded-2xl shadow-xl space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <span className="text-[11px] font-mono uppercase tracking-wider text-purple-400">
-            Lab #${spec.id} • ${spec.topic}
-          </span>
-          <h2 className="text-base font-bold text-white mt-0.5">${spec.title}</h2>
-        </div>
-        <span className={\`px-2.5 py-1 rounded-full text-xs font-bold \${
-          status === "Completed"
-            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
-            : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
-        }\`}>
-          {status}
-        </span>
-      </div>
-
-      <button
-        onClick={() => setStatus(status === "Pending" ? "Completed" : "Pending")}
-        className="w-full py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition cursor-pointer"
-      >
-        Toggle Lab Status ({status})
-      </button>
-
-      <div className="flex gap-2">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Add practice note..."
-          className="flex-1 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white outline-none"
-        />
-        <button
-          onClick={addItem}
-          className="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold cursor-pointer"
-        >
-          + Add
-        </button>
-      </div>
-
-      <ul className="space-y-1.5">
-        {items.map((item, idx) => (
-          <li key={idx} className="px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-800 text-xs text-slate-200 flex justify-between">
-            <span>✓ {item}</span>
-            <span className="text-slate-500 font-mono">#{idx + 1}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    <section className="box">
+      <h3>{title}</h3>
+      <div>{children}</div>
+    </section>
   );
-}
+}`,
+      },
+      {
+        category: 'State & Events',
+        title: '3. State Hook (useState)',
+        desc: 'Store component memory and trigger UI re-renders when state changes.',
+        code: `const [count, setCount] = useState(0);
 
-export default ${compName};`,
-          validate: ({ container }) => {
-            const text = container.innerText || '';
-            const liCount = container.querySelectorAll('li').length;
-            if (!text.includes('Completed')) {
-              return { pass: false, message: 'Click "Toggle Lab Status" in the Live Preview (or set status to "Completed").' };
-            }
-            if (liCount < 2) {
-              return { pass: false, message: 'Type a practice note in the preview input and click "+ Add"!' };
-            }
-            return { pass: true, message: `Lab #${spec.id} verified! You mastered ${spec.topic}.` };
-          },
-        };
-      }
+<button onClick={() => setCount(count + 1)}>
+  Clicked {count} times
+</button>`,
+      },
+      {
+        category: 'State & Events',
+        title: '4. Immutable Object & Array Updates',
+        desc: 'Always spread existing objects/arrays instead of mutating state directly.',
+        code: `// Object update
+setUser({ ...user, verified: true });
 
-      // React Native Lab (26 - 50)
-      return {
-        id: spec.id,
-        track: 'React Native',
-        badgeTitle: spec.badge,
-        xp: spec.xp,
-        duration: '4 min',
-        title: spec.title,
-        subtitle: spec.subtitle,
-        concept: {
-          heading: spec.topic,
-          body: spec.body,
-          comparison: {
-            web: spec.webTag,
-            native: spec.nativeTag,
-          },
-        },
-        tasks: [
-          `Ensure no raw HTML tags (<div>, <p>, <button>) exist—use <View>, <Text>, and <TouchableOpacity>.`,
-          `Tap the action button inside the iPhone Simulator so status switches to "ACTIVE".`,
-          `Add at least one mobile item via <TextInput> + <TouchableOpacity> (or load solution).`,
-        ],
-        hint: `Interact directly with the iPhone screen: tap "Activate Module" and add an entry using the TextInput!`,
-        starterCode: `function ${compName}() {
-  const [active, setActive] = useState(false);
-  const [entry, setEntry] = useState('');
-  const [records, setRecords] = useState(['${spec.topic} Ready']);
+// Array add & remove
+setItems([...items, newItem]);
+setItems(items.filter((item) => item.id !== id));`,
+      },
+      {
+        category: 'Rendering',
+        title: '5. Conditional Rendering (? : and &&)',
+        desc: 'Render different UI branches with ternary operators or short-circuit &&.',
+        code: `{isOnline ? <span>🟢 Online</span> : <span>🔴 Offline</span>}
 
-  const handleAdd = () => {
-    if (!entry.trim()) return;
-    setRecords([...records, entry.trim()]);
-    setEntry('');
-  };
+{hasNotification && <span className="badge">New!</span>}`,
+      },
+      {
+        category: 'Rendering',
+        title: '6. Lists & Keys (.map)',
+        desc: 'Transform arrays into JSX elements using .map() with a unique key prop.',
+        code: `<ul>
+  {cities.map((city) => (
+    <li key={city}>{city}</li>
+  ))}
+</ul>`,
+      },
+      {
+        category: 'State & Events',
+        title: '7. Controlled Inputs',
+        desc: 'Bind input value to state and update via onChange.',
+        code: `const [text, setText] = useState("");
 
-  return (
-    <View style={styles.screen}>
-      <View style={styles.headerCard}>
-        <Text style={styles.kicker}>NATIVE LAB #${spec.id} • HORNBILL MYANMAR</Text>
-        <Text style={styles.title}>${spec.title}</Text>
+<input
+  value={text}
+  onChange={(e) => setText(e.target.value)}
+/>`,
+      },
+      {
+        category: 'Hooks',
+        title: '8. Side Effects & Cleanup (useEffect)',
+        desc: 'Run effects when dependencies change and return a cleanup function for timers/listeners.',
+        code: `useEffect(() => {
+  const id = setInterval(() => setSec((s) => s + 1), 1000);
+  return () => clearInterval(id);
+}, [running]);`,
+      },
+      {
+        category: 'Hooks',
+        title: '9. DOM Refs & Memoization (useRef / useMemo)',
+        desc: 'Access DOM nodes imperatively with useRef and cache calculations with useMemo.',
+        code: `const inputRef = useRef(null);
+inputRef.current?.focus();
 
-        <TouchableOpacity
-          onPress={() => setActive(!active)}
-          style={[
-            styles.statusBtn,
-            { backgroundColor: active ? '#10b981' : '#8b5cf6' }
-          ]}
-        >
-          <Text style={styles.statusBtnText}>
-            {active ? '● STATUS: ACTIVE' : 'TAP TO ACTIVATE'}
-          </Text>
-        </TouchableOpacity>
-      </View>
+const total = useMemo(() => items.reduce((a, b) => a + b, 0), [items]);`,
+      },
+      {
+        category: 'Hooks',
+        title: '10. Custom Hooks (useToggle)',
+        desc: 'Extract reusable stateful logic into functions starting with "use".',
+        code: `function useToggle(initial = false) {
+  const [val, setVal] = useState(initial);
+  const toggle = () => setVal((v) => !v);
+  return [val, toggle];
+}`,
+      },
+    ];
 
-      <View style={styles.inputRow}>
-        <TextInput
-          value={entry}
-          onChangeText={setEntry}
-          placeholder="Add mobile item..."
-          style={{ flex: 1 }}
-        />
-        <TouchableOpacity onPress={handleAdd} style={styles.addBtn}>
-          <Text style={styles.addBtnText}>+ Add</Text>
-        </TouchableOpacity>
-      </View>
+    function CheatsheetModal({ isOpen, onClose }) {
+      const [query, setQuery] = useState('');
+      const [copiedTitle, setCopiedTitle] = useState(null);
 
-      <ScrollView style={{ flex: 1 }}>
-        {records.map((rec, i) => (
-          <View key={i} style={styles.listItem}>
-            <Text style={styles.listItemText}>📱 {rec}</Text>
-          </View>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
+      const filtered = useMemo(() => {
+        const q = query.trim().toLowerCase();
+        if (!q) return CHEATSHEET_ITEMS;
+        return CHEATSHEET_ITEMS.filter(
+          (item) =>
+            item.title.toLowerCase().includes(q) ||
+            item.category.toLowerCase().includes(q) ||
+            item.desc.toLowerCase().includes(q) ||
+            item.code.toLowerCase().includes(q)
+        );
+      }, [query]);
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 14, backgroundColor: '#0f172a' },
-  headerCard: {
-    backgroundColor: '#1e293b',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#334155',
-    marginBottom: 12,
-  },
-  kicker: { fontSize: 10, fontWeight: '700', color: '#38bdf8', letterSpacing: 1 },
-  title: { fontSize: 15, fontWeight: '800', color: '#ffffff', marginTop: 4 },
-  statusBtn: {
-    marginTop: 10,
-    paddingVertical: 9,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  statusBtnText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
-  inputRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  addBtn: {
-    backgroundColor: '#0284c7',
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    justifyContent: 'center',
-  },
-  addBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
-  listItem: {
-    backgroundColor: '#1e293b',
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  listItemText: { color: '#e2e8f0', fontSize: 12 },
-});
-
-export default ${compName};`,
-        solutionCode: `function ${compName}() {
-  const [active, setActive] = useState(true);
-  const [entry, setEntry] = useState('');
-  const [records, setRecords] = useState(['${spec.topic} Ready', 'Completed Native Lab ${spec.id}']);
-
-  const handleAdd = () => {
-    if (!entry.trim()) return;
-    setRecords([...records, entry.trim()]);
-    setEntry('');
-  };
-
-  return (
-    <View style={styles.screen}>
-      <View style={styles.headerCard}>
-        <Text style={styles.kicker}>NATIVE LAB #${spec.id} • HORNBILL MYANMAR</Text>
-        <Text style={styles.title}>${spec.title}</Text>
-
-        <TouchableOpacity
-          onPress={() => setActive(!active)}
-          style={[
-            styles.statusBtn,
-            { backgroundColor: active ? '#10b981' : '#8b5cf6' }
-          ]}
-        >
-          <Text style={styles.statusBtnText}>
-            {active ? '● STATUS: ACTIVE' : 'TAP TO ACTIVATE'}
-          </Text>
-        </TouchableOpacity>
-      </View>
-
-      <View style={styles.inputRow}>
-        <TextInput
-          value={entry}
-          onChangeText={setEntry}
-          placeholder="Add mobile item..."
-          style={{ flex: 1 }}
-        />
-        <TouchableOpacity onPress={handleAdd} style={styles.addBtn}>
-          <Text style={styles.addBtnText}>+ Add</Text>
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView style={{ flex: 1 }}>
-        {records.map((rec, i) => (
-          <View key={i} style={styles.listItem}>
-            <Text style={styles.listItemText}>📱 {rec}</Text>
-          </View>
-        ))}
-      </ScrollView>
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  screen: { flex: 1, padding: 14, backgroundColor: '#0f172a' },
-  headerCard: {
-    backgroundColor: '#1e293b',
-    padding: 14,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#334155',
-    marginBottom: 12,
-  },
-  kicker: { fontSize: 10, fontWeight: '700', color: '#38bdf8', letterSpacing: 1 },
-  title: { fontSize: 15, fontWeight: '800', color: '#ffffff', marginTop: 4 },
-  statusBtn: {
-    marginTop: 10,
-    paddingVertical: 9,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  statusBtnText: { color: '#ffffff', fontSize: 11, fontWeight: '800' },
-  inputRow: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  addBtn: {
-    backgroundColor: '#0284c7',
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    justifyContent: 'center',
-  },
-  addBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 12 },
-  listItem: {
-    backgroundColor: '#1e293b',
-    padding: 10,
-    borderRadius: 10,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-  },
-  listItemText: { color: '#e2e8f0', fontSize: 12 },
-});
-
-export default ${compName};`,
-        validate: ({ code, container }) => {
-          if (/<div|<p|<span|<button|<input/.test(code)) {
-            return { pass: false, message: 'Use React Native primitives (<View>, <Text>, <TouchableOpacity>) instead of HTML tags!' };
-          }
-          const text = container.innerText || '';
-          if (!text.includes('STATUS: ACTIVE')) {
-            return { pass: false, message: 'Tap "TAP TO ACTIVATE" inside the iPhone Simulator to activate this module!' };
-          }
-          const items = container.querySelectorAll('[data-rn-component="ScrollView"] [data-rn-component="View"]');
-          if (items.length < 2) {
-            return { pass: false, message: 'Type an item inside the iPhone TextInput and tap "+ Add"!' };
-          }
-          return { pass: true, message: `Native Lab #${spec.id} passed! Great mobile architecture work.` };
-        },
+      const handleCopy = (item) => {
+        sfx.click();
+        const textarea = document.createElement('textarea');
+        textarea.value = item.code;
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          setCopiedTitle(item.title);
+          setTimeout(() => setCopiedTitle(null), 1600);
+        } catch (e) {}
+        document.body.removeChild(textarea);
       };
-    }
 
-    const LEVELS = [
-      ...BASE_LEVELS,
-      ...GENERATED_WEB_LABS.map((item, index) => buildInteractiveLab({ ...item, id: index + 4 }, false)),
-      ...GENERATED_NATIVE_LABS.map((item) => buildInteractiveLab(item, true)),
-    ];
+      if (!isOpen) return null;
 
-    // =========================================================================
-    // 4. SYNTAX HIGHLIGHTER FOR CODE EDITOR
-    // =========================================================================
-    function highlightJSX(code) {
-      const escaped = code
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+      return (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl bg-slate-900 border border-cyan-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+            {/* Header */}
+            <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-cyan-400 text-lg">📘</span>
+                  <h2 className="font-extrabold text-base sm:text-lg text-white">
+                    React Quick-Reference Cheatsheet
+                  </h2>
+                </div>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Essential React syntax, hooks, and patterns — search or copy any snippet while coding!
+                </p>
+              </div>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
 
-      return escaped.replace(
-        /(\/\/.*$|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|\b(function|return|const|let|var|export|default|if|else|true|false|null|undefined)\b|\b(\d+)\b|(&lt;\/?)([A-Za-z0-9_]+)|(\b[a-zA-Z_][a-zA-Z0-9_]*)(?=\s*=)/g,
-        (match, comment, str, kw, num, tagOpen, tagName, attr) => {
-          if (comment) return `<span class="tok-com">${comment}</span>`;
-          if (str) return `<span class="tok-str">${str}</span>`;
-          if (kw) return `<span class="tok-kw">${kw}</span>`;
-          if (num) return `<span class="tok-num">${num}</span>`;
-          if (tagOpen && tagName) return `${tagOpen}<span class="tok-tag">${tagName}</span>`;
-          if (attr) return `<span class="tok-attr">${attr}</span>`;
-          return match;
-        }
+            {/* Search Bar */}
+            <div className="p-3 sm:px-5 bg-slate-900/95 border-b border-slate-800 shrink-0">
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search React concepts (e.g., useState, map, useEffect, props, custom hook)..."
+                className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 text-xs text-white outline-none"
+              />
+            </div>
+
+            {/* Cheatsheet Cards Grid */}
+            <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {filtered.map((item) => (
+                <div
+                  key={item.title}
+                  className="p-3.5 rounded-xl bg-slate-850 border border-slate-800 hover:border-cyan-500/40 transition flex flex-col justify-between gap-2.5"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                        {item.category}
+                      </span>
+                      <button
+                        onClick={() => handleCopy(item)}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-slate-300 transition cursor-pointer"
+                      >
+                        {copiedTitle === item.title ? '✓ Copied' : 'Copy'}
+                      </button>
+                    </div>
+                    <h3 className="text-sm font-bold text-white">{item.title}</h3>
+                    <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{item.desc}</p>
+                  </div>
+
+                  <pre
+                    className="p-3 rounded-lg bg-slate-950 border border-slate-800/90 font-mono text-[11.5px] leading-relaxed text-slate-200 overflow-x-auto"
+                    dangerouslySetInnerHTML={{ __html: highlightJSX(item.code) }}
+                  />
+                </div>
+              ))}
+              {filtered.length === 0 && (
+                <div className="col-span-full text-center py-8 text-xs text-slate-400">
+                  No cheatsheet topics matched "{query}". Try searching "useState", "JSX", or "useEffect".
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       );
     }
 
@@ -1282,7 +2060,7 @@ export default ${compName};`,
       }, []);
 
       const certificateId = useMemo(() => {
-        return `HBM-RN-${String(totalXp).padStart(4, '0')}-${String(completedCount).padStart(2, '0')}`;
+        return `HBM-RW-${String(totalXp).padStart(4, '0')}-${String(completedCount).padStart(2, '0')}`;
       }, [totalXp, completedCount]);
 
       useEffect(() => {
@@ -1376,13 +2154,13 @@ export default ${compName};`,
 
         ctx.fillStyle = '#c084fc';
         ctx.font = '800 32px Inter, sans-serif';
-        ctx.fillText('React Web & React Native Cross-Platform Development', W / 2, 566);
+        ctx.fillText('Modern React Web Frontend Development', W / 2, 566);
 
         // Stats Pill Summary
         ctx.fillStyle = '#94a3b8';
         ctx.font = '600 18px JetBrains Mono, monospace';
         ctx.fillText(
-          `Total Experience Earned: ${totalXp.toLocaleString()} XP  •  Track: 25 Web Labs + 25 Mobile Labs`,
+          `Total Experience Earned: ${totalXp.toLocaleString()} XP  •  Curriculum: 25 Interactive React Web Labs`,
           W / 2,
           618
         );
@@ -1550,8 +2328,8 @@ export default ${compName};`,
 
       // UI Drawers & Feedback State
       const [showCurriculum, setShowCurriculum] = useState(false);
-      const [curriculumFilter, setCurriculumFilter] = useState('ALL'); // 'ALL' | 'React Web' | 'React Native'
       const [curriculumQuery, setCurriculumQuery] = useState('');
+      const [showCheatsheet, setShowCheatsheet] = useState(false);
       const [showCertificate, setShowCertificate] = useState(false);
       const [studentName, setStudentName] = useState('Hornbill Scholar');
       const [showHint, setShowHint] = useState(false);
@@ -1678,10 +2456,10 @@ export default ${compName};`,
             });
           }
 
-          // Automatically open the Certificate Modal when finishing Lab 50 or all 50 labs
-          if (level.id === LEVELS.length || nextCompletedCount === LEVELS.length) {
-            setTimeout(() => setShowCertificate(true), 900);
-          }
+            // Automatically open the Certificate Modal when finishing Lab 25 or all 25 labs
+            if (level.id === LEVELS.length || nextCompletedCount === LEVELS.length) {
+              setTimeout(() => setShowCertificate(true), 900);
+            }
         } else {
           sfx.error();
           setFeedback({ type: 'error', text: result.message });
@@ -1705,16 +2483,15 @@ export default ${compName};`,
 
       const filteredLevels = useMemo(() => {
         return LEVELS.filter((lvl) => {
-          const matchesTrack = curriculumFilter === 'ALL' || lvl.track === curriculumFilter;
           const q = curriculumQuery.trim().toLowerCase();
-          const matchesQuery =
+          return (
             !q ||
             lvl.title.toLowerCase().includes(q) ||
             lvl.subtitle.toLowerCase().includes(q) ||
-            String(lvl.id) === q;
-          return matchesTrack && matchesQuery;
+            String(lvl.id) === q
+          );
         });
-      }, [curriculumFilter, curriculumQuery]);
+      }, [curriculumQuery]);
 
       const isGraduated = completedIds.length === LEVELS.length || completedIds.includes(LEVELS.length);
       const lineCount = currentCode.split('\n').length;
@@ -1751,17 +2528,11 @@ export default ${compName};`,
                 }}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-800 border border-slate-700/80 text-xs sm:text-sm font-medium transition truncate"
               >
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                    level.track === 'React Native'
-                      ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                      : 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                  }`}
-                >
-                  {level.track === 'React Native' ? 'Native' : 'Web'}
+                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider shrink-0 bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  React
                 </span>
                 <span className="truncate font-semibold text-slate-200">
-                  Lab {level.id}/50: {level.title}
+                  Lab {level.id}/{LEVELS.length}: {level.title}
                 </span>
                 <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -1769,21 +2540,22 @@ export default ${compName};`,
               </button>
             </div>
 
-            {/* Center: Interactive Progress Bar across all 50 Labs (Desktop) */}
-            <div className="hidden xl:flex items-center gap-2.5 bg-slate-950/70 px-3.5 py-1.5 rounded-full border border-slate-800/80">
-              <div className="w-36 h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-purple-500 via-cyan-400 to-emerald-400 transition-all duration-300"
-                  style={{ width: `${Math.round((completedIds.length / LEVELS.length) * 100)}%` }}
-                />
-              </div>
-              <span className="text-[11px] font-mono text-slate-300 font-semibold">
-                {completedIds.length}/{LEVELS.length} Labs
-              </span>
-            </div>
-
-            {/* Right: Certificate Button, Gamification Stats & Audio Toggle */}
+            {/* Center: Interactive Progress Bar across all 25 Labs (Desktop) */}
+            {/* Right: Cheatsheet, Certificate Button, Gamification Stats & Audio Toggle */}
             <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+              {/* Cheatsheet Button */}
+              <button
+                onClick={() => {
+                  sfx.click();
+                  setShowCheatsheet(true);
+                }}
+                title="Open Basic React Cheatsheet"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/35 text-cyan-300 text-xs font-bold transition cursor-pointer"
+              >
+                <span>📘</span>
+                <span className="hidden sm:inline">Cheatsheet</span>
+              </button>
+
               {/* Certificate Button */}
               <button
                 onClick={() => {
@@ -1839,110 +2611,70 @@ export default ${compName};`,
           </header>
 
           {/* ================================================================= */}
-          {/* CURRICULUM DROPDOWN MODAL (50 LABS + FILTER + SEARCH)             */}
+          {/* INTERACTIVE REACT CHEATSHEET MODAL                                */}
+          {/* ================================================================= */}
+          <CheatsheetModal
+            isOpen={showCheatsheet}
+            onClose={() => setShowCheatsheet(false)}
+          />
+
+          {/* ================================================================= */}
+          {/* CURRICULUM LAB SWITCHER MODAL                                     */}
           {/* ================================================================= */}
           {showCurriculum && (
-            <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-start justify-center pt-14 px-4">
-              <div className="w-full max-w-3xl bg-slate-900 border border-slate-700/90 rounded-2xl shadow-2xl overflow-hidden">
-                <div className="p-4 border-b border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <h2 className="font-bold text-base text-white">50 Interactive Labs Curriculum</h2>
-                      <p className="text-xs text-slate-400">
-                        Labs 1–25: React Web • Labs 26–50: React Native • Hornbill Myanmar
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setShowCurriculum(false)}
-                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
-                    >
-                      ✕
-                    </button>
+            <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+              <div className="w-full max-w-3xl bg-slate-900 border border-purple-500/40 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+                <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-extrabold text-base sm:text-lg text-white">
+                      React Web Curriculum ({completedIds.length}/{LEVELS.length} Completed)
+                    </h2>
+                    <p className="text-xs text-slate-400">Select any lab to jump directly to that interactive scrim.</p>
                   </div>
-
-                  {/* Filter Pills & Search */}
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <div className="flex gap-1.5">
-                      {[
-                        { id: 'ALL', label: 'All (50)' },
-                        { id: 'React Web', label: 'React Web (25)' },
-                        { id: 'React Native', label: 'React Native (25)' },
-                      ].map((tab) => (
-                        <button
-                          key={tab.id}
-                          onClick={() => setCurriculumFilter(tab.id)}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                            curriculumFilter === tab.id
-                              ? 'bg-purple-600 text-white'
-                              : 'bg-slate-800 text-slate-300 hover:bg-slate-750'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-                    <input
-                      type="text"
-                      value={curriculumQuery}
-                      onChange={(e) => setCurriculumQuery(e.target.value)}
-                      placeholder="Search lab number or topic..."
-                      className="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white outline-none"
-                    />
-                  </div>
+                  <button
+                    onClick={() => setShowCurriculum(false)}
+                    className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm"
+                  >
+                    ✕
+                  </button>
                 </div>
 
-                <div className="p-3 max-h-[66vh] overflow-y-auto space-y-2">
+                <div className="p-3 sm:px-5 bg-slate-900 border-b border-slate-800">
+                  <input
+                    type="text"
+                    value={curriculumQuery}
+                    onChange={(e) => setCurriculumQuery(e.target.value)}
+                    placeholder="Search 25 labs by title, hook, or lab number..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-purple-400 text-xs text-white outline-none"
+                  />
+                </div>
+
+                <div className="p-4 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {filteredLevels.map((lvl) => {
-                    const actualIdx = LEVELS.findIndex((item) => item.id === lvl.id);
-                    const isDone = completedIds.includes(lvl.id);
-                    const isCurrent = actualIdx === currentIdx;
+                    const done = completedIds.includes(lvl.id);
+                    const active = lvl.id === level.id;
                     return (
                       <button
                         key={lvl.id}
                         onClick={() => {
                           sfx.click();
-                          setCurrentIdx(actualIdx);
+                          setCurrentIdx(lvl.id - 1);
                           setShowCurriculum(false);
                         }}
-                        className={`w-full text-left p-3.5 rounded-xl border transition flex items-center justify-between gap-3 ${
-                          isCurrent
-                            ? 'bg-purple-500/15 border-purple-500/50'
-                            : 'bg-slate-850/80 border-slate-800 hover:border-slate-700'
+                        className={`p-3 rounded-xl border text-left transition flex items-start justify-between gap-2 ${
+                          active
+                            ? 'bg-purple-500/15 border-purple-400 text-white'
+                            : 'bg-slate-850 border-slate-800 hover:border-slate-700 text-slate-200'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div
-                            className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-                              isDone
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                : isCurrent
-                                ? 'bg-purple-600 text-white'
-                                : 'bg-slate-800 text-slate-400'
-                            }`}
-                          >
-                            {isDone ? '✓' : lvl.id}
+                        <div className="min-w-0">
+                          <div className="text-[11px] font-mono text-purple-300 font-bold">
+                            Lab {lvl.id} • +{lvl.xp} XP
                           </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded shrink-0 ${
-                                  lvl.track === 'React Native'
-                                    ? 'bg-cyan-500/20 text-cyan-300'
-                                    : 'bg-purple-500/20 text-purple-300'
-                                }`}
-                              >
-                                {lvl.track}
-                              </span>
-                              <span className="font-semibold text-sm text-white truncate">{lvl.title}</span>
-                            </div>
-                            <p className="text-xs text-slate-400 truncate mt-0.5">{lvl.subtitle}</p>
-                          </div>
+                          <div className="text-xs font-bold truncate mt-0.5">{lvl.title}</div>
+                          <div className="text-[11px] text-slate-400 truncate mt-0.5">{lvl.subtitle}</div>
                         </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="text-xs font-mono font-bold text-emerald-400">+{lvl.xp} XP</div>
-                          <div className="text-[11px] text-slate-500">{lvl.duration}</div>
-                        </div>
+                        <span className="text-sm shrink-0">{done ? '✅' : active ? '▶' : '○'}</span>
                       </button>
                     );
                   })}
@@ -1971,7 +2703,7 @@ export default ${compName};`,
             {[
               { id: 'lesson', label: '📖 Lesson' },
               { id: 'editor', label: '💻 Code' },
-              { id: 'preview', label: level.track === 'React Native' ? '📱 Simulator' : '🌐 Preview' },
+              { id: 'preview', label: '🌐 Preview' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -2021,18 +2753,6 @@ export default ${compName};`,
                     <span>{level.concept.heading}</span>
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">{level.concept.body}</p>
-
-                  {/* Web vs React Native Comparison Box */}
-                  {level.concept.comparison && (
-                    <div className="mt-2.5 pt-2.5 border-t border-slate-800 grid grid-cols-1 gap-1.5 text-[11px] font-mono">
-                      <div className="px-2 py-1 rounded bg-slate-900/90 text-slate-400">
-                        <span className="text-purple-400 font-bold">Web:</span> {level.concept.comparison.web}
-                      </div>
-                      <div className="px-2 py-1 rounded bg-cyan-950/50 border border-cyan-500/20 text-cyan-200">
-                        <span className="text-cyan-400 font-bold">Native:</span> {level.concept.comparison.native}
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {/* Step-by-Step Mission Checklist */}
@@ -2134,7 +2854,7 @@ export default ${compName};`,
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500/80" />
                   </div>
                   <span className="text-xs font-mono font-semibold text-slate-200 bg-slate-800/90 px-2.5 py-1 rounded-t border-t border-x border-slate-700/70">
-                    {level.track === 'React Native' ? 'App.native.jsx' : 'App.jsx'}
+                    App.jsx
                   </span>
                 </div>
 
@@ -2244,6 +2964,8 @@ export default ${compName};`,
             {/* --------------------------------------------------------------- */}
             {/* PANE 3 (RIGHT): LIVE INTERACTIVE PREVIEW / PHONE SIMULATOR (4)  */}
             {/* --------------------------------------------------------------- */}
+            {/* PANE 3 (RIGHT): LIVE INTERACTIVE WEB PREVIEW (4 cols)           */}
+            {/* --------------------------------------------------------------- */}
             <section
               className={`${
                 mobileTab === 'preview' ? 'flex' : 'hidden'
@@ -2253,11 +2975,11 @@ export default ${compName};`,
               <div className="h-10 px-4 bg-slate-900/90 border-b border-slate-800 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-bold text-slate-200">
-                    {level.track === 'React Native' ? '📱 iOS Device Simulator' : '🌐 Live Web Browser'}
+                    🌐 Live Web Browser
                   </span>
                 </div>
                 <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700">
-                  {level.track}
+                  React Web
                 </span>
               </div>
 
@@ -2271,7 +2993,7 @@ export default ${compName};`,
                     <div className="font-bold text-rose-400 mb-1">JSX Compile Error</div>
                     <div className="break-words">{compileError}</div>
                   </div>
-                ) : level.track === 'React Web' ? (
+                ) : (
                   /* -------------------- REACT WEB BROWSER FRAME -------------------- */
                   <div className="w-full max-w-md rounded-2xl bg-slate-900/95 border border-slate-700/80 shadow-2xl overflow-hidden">
                     {/* Mini Browser Top Bar */}
@@ -2290,28 +3012,6 @@ export default ${compName};`,
                       <PreviewErrorBoundary resetKey={debouncedCode}>
                         {LiveUserComponent && <LiveUserComponent />}
                       </PreviewErrorBoundary>
-                    </div>
-                  </div>
-                ) : (
-                  /* ---------------- REACT NATIVE IPHONE SIMULATOR ---------------- */
-                  <div className="w-[300px] sm:w-[320px] h-[540px] rounded-[42px] bg-slate-950 p-3 iphone-frame flex flex-col relative">
-                    {/* iPhone Status Bar & Dynamic Island */}
-                    <div className="h-7 px-4 flex items-center justify-between text-[10px] font-bold text-slate-300 shrink-0">
-                      <span>9:41</span>
-                      <div className="w-20 h-4 bg-black rounded-full border border-slate-800/90" />
-                      <span>5G 🔋</span>
-                    </div>
-
-                    {/* Native Screen Viewport */}
-                    <div className="flex-1 rounded-[30px] bg-slate-900 overflow-hidden flex flex-col relative border border-slate-800/80">
-                      <PreviewErrorBoundary resetKey={debouncedCode}>
-                        {LiveUserComponent && <LiveUserComponent />}
-                      </PreviewErrorBoundary>
-                    </div>
-
-                    {/* Home Indicator Bar */}
-                    <div className="h-4 flex items-center justify-center shrink-0">
-                      <div className="w-24 h-1 rounded-full bg-slate-600" />
                     </div>
                   </div>
                 )}
